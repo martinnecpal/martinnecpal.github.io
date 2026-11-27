@@ -1,0 +1,1354 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Výber strojov pre výrobnú linku JIT – MINLP v GAMSPy</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+Condensed:wght@600&family=STIX+Two+Text:ital@0;1&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0d1820);--panel:light-dark(#f2f5f7,#15232d);--ink:light-dark(#0b2233,#e6eef3);
+--mute:light-dark(#66788a,#8a9ba7);--line:light-dark(#d5dde3,#2a3a46);--off:light-dark(#b9c3cb,#3d4d59);
+--ca:light-dark(#6c4fd1,#a690ff);--c1:light-dark(#0b2233,#dbe7ef);--c2:light-dark(#0f8a7e,#35c2b2);--c3:light-dark(#2563c9,#6a9cf0);
+--buy:light-dark(#d9600f,#ff9152);--good:light-dark(#0f8a7e,#35c2b2);--bad:light-dark(#c2362b,#ff7a6e);
+--c4:light-dark(#a3367a,#f08ac4);--c5:light-dark(#7a6a12,#d8c45a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,44px) max(3vw,14px);max-width:1480px;margin:0 auto}
+h1{font:600 clamp(28px,3.6vw,44px)/1.05 "IBM Plex Sans Condensed","IBM Plex Sans",sans-serif;margin:0 0 6px;text-wrap:balance}
+h2{font:600 24px/1.15 "IBM Plex Sans Condensed","IBM Plex Sans",sans-serif;margin:0 0 6px}
+p{margin:0 0 10px;max-width:75ch}.mute{color:var(--mute);font-size:14px}
+.verdict{display:flex;flex-wrap:wrap;gap:10px 32px;align-items:end;margin-top:14px}
+.big{font:600 clamp(28px,3.4vw,42px)/1.05 "IBM Plex Sans Condensed",sans-serif;white-space:nowrap}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
+button,select{font:500 15px "IBM Plex Sans",sans-serif;min-height:42px;padding:6px 14px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--ink)}:focus-visible{outline:3px solid var(--c3);outline-offset:2px}
+/* flowshop */
+#flow{position:relative;display:grid;gap:22px 0;margin-top:18px;padding:26px 20px;border:1px solid var(--line);border-radius:8px;
+ grid-template-columns:minmax(0,.9fr) 44px minmax(0,1fr) 44px minmax(0,1fr) 44px minmax(0,1fr) 44px minmax(0,1fr) 44px minmax(0,.9fr)}
+#wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
+.u{position:relative;z-index:1;background:var(--bg);border:2px dashed var(--off);border-radius:8px;overflow:hidden;transition:border-color .25s}
+.u header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 8px;padding:9px 14px;background:var(--panel);color:var(--mute);transition:background .25s,color .25s}
+.u header b{white-space:nowrap;font:600 20px/1.1 "IBM Plex Sans Condensed",sans-serif}.u header small{font-size:13px;white-space:nowrap}
+.u .bd{padding:10px 14px 12px}
+.u.on{border-style:solid;border-color:var(--k)}
+.u.st{border-width:4px;border-radius:10px}.u.on header{background:var(--k);color:var(--bg)}
+.eq{font-size:14px;color:var(--mute);margin-bottom:6px}
+.sl{margin:4px 0 2px}.slh{display:flex;justify-content:space-between;gap:8px;font-size:14px}
+.slh output{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
+input[type=range]{width:100%;height:30px;margin:0;accent-color:var(--k,var(--c3))}
+.u:not(.on) input[type=range]{accent-color:var(--mute)}
+.fx{display:grid;gap:2px;margin-top:8px;padding-top:8px;border-top:1px solid var(--line);font-size:14px}
+.fx div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 8px}.fx span:last-child{font-variant-numeric:tabular-nums;white-space:nowrap;margin-left:auto}
+.u.on .fx b{color:var(--k)}
+.mach{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px;margin:8px 0 2px}
+.mach i{aspect-ratio:1;max-height:20px;border:2px dashed var(--off);border-radius:3px}
+.mach i.y{border:2px solid var(--k);background:var(--k)}
+#cP1{--k:var(--ca);grid-column:1;grid-row:1}#cP2{--k:var(--c2);grid-column:1;grid-row:2}#cP3{--k:var(--c3);grid-column:1;grid-row:3}
+#cS1,#cS2,#cS3,#cS4{--k:var(--c1);grid-row:1/4;align-self:center}
+#cS1{grid-column:3}#cS2{grid-column:5}#cS3{grid-column:7}#cS4{grid-column:9}
+#cOut{--k:var(--c1);grid-column:11;grid-row:1/4;align-self:center}
+#cLim{--k:var(--buy);grid-column:3/10;grid-row:4}
+#cLim .bd{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px 24px;align-items:end}
+#cLim .fx{margin-top:0;border-top:0;padding-top:0}
+@media(max-width:1300px){#flow{grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding:14px;gap:14px}
+ #wires{display:none}#flow>.u{grid-column:auto;grid-row:auto;align-self:stretch}
+ #cP3,#cOut,#cLim{grid-column:1/3}#cLim .bd{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+@media(max-width:600px){#flow{grid-template-columns:minmax(0,1fr)}#flow>.u{grid-column:1}#cLim .bd{grid-template-columns:minmax(0,1fr)}}
+/* below */
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:32px;align-items:start}
+@media(max-width:1000px){.two{grid-template-columns:minmax(0,1fr)}}
+.bars{display:grid;gap:6px}.bars div{display:grid;grid-template-columns:8.5em minmax(0,1fr) 6.2em;gap:8px;align-items:center;font-size:15px}
+.bars i{display:block;height:13px;border-radius:2px}.bars span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.bars .tot{border-top:1px solid var(--line);padding-top:6px;font-weight:600}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left}
+th{font-weight:600;color:var(--mute);font-size:14px}th.n,td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.best td{background:color-mix(in srgb,var(--good) 14%,transparent);font-weight:600}
+.scroll{overflow-x:auto}
+.fig{position:relative;min-height:360px;margin-top:10px}.fig>svg{position:absolute;inset:0;width:100%;height:100%;font-family:"IBM Plex Sans",system-ui,sans-serif}
+.switch{margin:12px 0 0;padding:0;list-style:none}.switch li{padding:6px 0;border-bottom:1px solid var(--line)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;margin-top:8px}
+.legend span{white-space:nowrap}.legend i{display:inline-block;width:18px;height:3px;vertical-align:4px;margin-right:6px}
+.warn{color:var(--bad);font-size:14px;min-height:1.5em;margin-top:6px}
+@media(max-width:600px){table{font-size:13px}}
+@media(prefers-reduced-motion:reduce){.u,.u header{transition:none}}
+
+/* teaching text */
+.txt{max-width:1000px}
+.hero{max-width:1000px;padding-top:clamp(28px,5vw,64px)}
+.kicker{font-size:14px;color:var(--c3);font-weight:600;margin-bottom:8px}
+.hero h1{font-size:clamp(32px,4.4vw,50px)}
+.lead{font-size:clamp(17px,1.6vw,19px);line-height:1.55;max-width:66ch}
+.cta{display:inline-block;margin-top:6px;padding:10px 16px;border-radius:6px;background:var(--c3);color:#fff;text-decoration:none;font-weight:600}
+.toc{border-block:1px solid var(--line);background:var(--bg)}
+.toc .scroll{display:flex;gap:4px;max-width:1480px;margin:0 auto;padding:6px max(3vw,14px)}
+.toc a{flex:none;padding:8px 12px;border-radius:6px;color:var(--ink);text-decoration:none;font-size:15px;white-space:nowrap}
+.toc a:hover{background:var(--panel)}
+@media(min-width:900px){.toc{position:sticky;top:0;z-index:5}}
+html{scroll-padding-top:72px;scroll-behavior:smooth}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+.txt h2,#interaktivne{font-size:clamp(26px,3vw,34px);margin:0 0 14px;padding-top:6px}
+h3{font:600 20px/1.25 "IBM Plex Sans",sans-serif;margin:26px 0 8px}
+.h2like{font-size:22px;margin-top:0}
+h4{font:600 17px/1.3 "IBM Plex Sans",sans-serif;margin:0 0 8px}
+.txt p,.txt li{font-size:17px;line-height:1.65}
+.txt ul,.txt ol{padding-left:1.3em;margin:0 0 12px}.txt li{margin:4px 0}
+.m{font-family:"STIX Two Text","Cambria Math",Georgia,serif;font-size:1.08em;white-space:nowrap}
+.m i{font-style:italic}td.m{white-space:normal}
+.eqn{display:flex;justify-content:space-between;align-items:center;gap:16px;margin:6px 0 10px;padding:10px 16px;background:var(--panel);border-radius:6px;overflow-x:auto}
+.eqn .m{font-size:19px}.eqn .en{color:var(--mute);font-size:15px;white-space:nowrap}
+.box{background:var(--panel);border-radius:8px;padding:16px 20px;margin:14px 0}
+.box p:last-child,.box ul:last-child{margin-bottom:0}
+.note{border-left:4px solid var(--c3);padding:4px 0 4px 14px;color:var(--ink)}
+code{font:14.5px/1.5 "IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+p code,li code,td code{background:var(--panel);padding:1px 5px;border-radius:4px}
+.code{position:relative;margin:8px 0 16px;border:1px solid var(--line);border-radius:8px;background:light-dark(#f7f9fb,#0a141b)}
+.code .lang{display:block;padding:7px 90px 7px 14px;font-size:13px;color:var(--mute);border-bottom:1px solid var(--line)}
+.code pre{margin:0;padding:12px 14px;overflow-x:auto}.code pre code{background:none;padding:0;overflow-wrap:normal;white-space:pre}
+.copy{position:absolute;top:3px;right:6px;min-height:30px;padding:3px 10px;font-size:13px}
+.tc{color:light-dark(#6b7c88,#7f919d);font-style:italic}.ts{color:light-dark(#0f7a3d,#7fd69a)}
+.tn{color:light-dark(#b4440e,#ffab76)}.tk{color:light-dark(#6c2fb3,#c59bff);font-weight:600}.tb{color:light-dark(#2563c9,#79a8f5)}
+details{margin:8px 0 14px}summary{cursor:pointer;font-weight:600;padding:8px 0;min-height:40px}
+details.full>summary{color:var(--c3)}
+.ex{border:1px solid var(--line);border-radius:8px;padding:6px 20px 8px;margin:14px 0}.ex h3{margin-top:12px}
+.ex details summary{color:var(--good)}
+table.data{margin:8px 0 16px}table.data td,table.data th{font-size:15px}
+.sfig{margin:14px 0 18px}.sfig svg{width:100%;height:auto;max-height:300px;display:block;font-family:"IBM Plex Sans",sans-serif}
+.sfig figcaption{font-size:14px;color:var(--mute);margin-top:6px}
+.sline{stroke:var(--ink);stroke-width:2}.sfill{fill:var(--ink)}
+.sbox{fill:var(--bg);stroke:var(--ink);stroke-width:2}.sbox.sp{stroke-width:4}
+.st{font-size:22px;font-weight:700;fill:var(--ink);text-anchor:middle}.slab{font-size:15px;fill:var(--mute);text-anchor:middle}
+.refs li{font-size:15px}
+.txt a{color:var(--c3)}
+</style>
+</head>
+<body>
+<header class="hero band">
+  <p class="kicker">Výučbový materiál · Plánovanie kapacít výroby · GAMSPy</p>
+  <h1>Výber strojov pre výrobnú linku JIT: celočíselné nelineárne programovanie v GAMSPy</h1>
+  <p class="lead">Koľko rovnakých strojov postaviť na každý stupeň výrobnej linky, aby boli celkové náklady čo najnižšie? Viac strojov znamená rýchlejšiu výrobu a nižší spracovateľský náklad, ale vyššiu investíciu. Výroba „just-in-time“ navyše trestá stupne, ktoré bežia rôznou rýchlosťou. Materiál vedie od zadania cez model MINLP a prácu riešičov až po riešenie v GAMSPy, analýzu citlivosti a interaktívny model.</p>
+  <p class="mute">Podľa modelu jit.gms z knižnice modelov GAMS, ktorý vychádza z článku Gunasekaran, Goyal, Martikainen a Yli-Olli (1993). Všetky výsledky v texte boli overené výpočtom v GAMSPy (riešiče SBB a DICOPT) a úplným prepočtom všetkých 4096 plánov.</p>
+  <p><a class="cta" href="#interaktivne">Rovno na interaktívny model ↓</a></p>
+</header>
+
+<nav class="toc"><div class="scroll">
+  <a href="#ciele">1 Ciele</a><a href="#uloha">2 Úloha</a><a href="#teoria">3 Teória</a><a href="#model">4 Model</a>
+  <a href="#riesice">5 Riešiče</a><a href="#gamspy">6 GAMSPy</a><a href="#analyza">7 Citlivosť</a>
+  <a href="#interaktivne">8 Interaktívny model</a><a href="#cvicenia">9 Cvičenia</a><a href="#zhrnutie">10 Zhrnutie</a>
+</div></nav>
+
+<main class="doc">
+<section class="band txt" id="ciele">
+  <h2>1 Ciele kapitoly</h2>
+  <p>Po preštudovaní tohto materiálu by ste mali vedieť:</p>
+  <ul>
+    <li>sformulovať úlohu <b>výberu počtu strojov</b> na stupňoch výrobnej linky ako úlohu MINLP s <b>celočíselnými premennými</b>,</li>
+    <li>vysvetliť, prečo je spracovateľský náklad <b>nepriamo úmerný výrobnej rýchlosti</b> a ako s ním súperí <b>investičný náklad</b> (fixná a variabilná zložka ako v úlohe PROCSEL),</li>
+    <li>zapísať <b>absolútnu hodnotu</b> rozdielu rýchlostí (penalizácia JIT) pomocou dvoch lineárnych nerovníc,</li>
+    <li>popísať prácu riešičov <b>SBB a DICOPT</b> a na skutočnom zázname ukázať, <b>kedy DICOPT skončí priskoro</b>,</li>
+    <li>zapísať a vyriešiť model v <b>GAMSPy</b>, overiť ho úplným prepočtom a urobiť <b>analýzu citlivosti</b> na ceny strojov, veľkosť dávok a váhu JIT.</li>
+  </ul>
+</section>
+
+<section class="band txt" id="uloha">
+  <h2>2 Zadanie úlohy</h2>
+  <p>Linka vyrába tri výrobky <b>P1, P2, P3</b>. Každý prechádza tými istými štyrmi <b>stupňami S1 až S4</b> v rovnakom poradí (prietoková výroba, angl. <i>flowshop</i>). Na každom stupni pracuje <i>n</i><sub>s</sub> <b>rovnakých strojov</b>, ktoré robia tú istú operáciu na všetkých výrobkoch; kapacita stupňa sa medzi výrobky delí podľa váh priority <i>π</i>. Výrobky sa spracúvajú v dávkach (<b>q</b> kusov na dávku) a treba pokryť dopyt <b>δ</b>.</p>
+  <p>Otázka znie: <b>koľko strojov kúpiť na každý stupeň, aby boli celkové náklady súvisiace so zariadeniami čo najnižšie?</b> Náklady majú tri zložky:</p>
+  <ul>
+    <li><b>spracovateľský náklad</b>: čím je stupeň rýchlejší, tým kratšie je výrobok na linke a tým je lacnejší,</li>
+    <li><b>investičný náklad</b>: každý stroj stojí <i>μ</i><sub>s</sub>,</li>
+    <li><b>náklad nevyváženosti</b> (penalizácia JIT): ak susedné stupne bežia rôznou rýchlosťou, medzi nimi sa hromadí rozpracovaná výroba, alebo naopak rýchlejší stupeň čaká. Filozofia „just-in-time“ chce, aby každý stupeň dodával presne toľko, koľko ďalší spotrebuje.</li>
+  </ul>
+
+  <figure class="sfig">
+    <svg viewBox="0 0 780 250" role="img" aria-label="Linka: výrobky P1, P2, P3 prechádzajú stupňami S1 až S4 s n1 až n4 paralelnými strojmi">
+      <defs><marker id="sa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" class="sfill"/></marker></defs>
+      <g class="sline" fill="none" marker-end="url(#sa)">
+        <path d="M70 70 H90 V125 H116"/><path d="M70 125 H116"/><path d="M70 180 H90 V125"/>
+        <path d="M226 125 H262"/><path d="M372 125 H408"/><path d="M518 125 H554"/><path d="M664 125 H700"/>
+      </g>
+      <rect x="10" y="52" width="60" height="36" rx="5" class="sbox"/><text x="40" y="76" class="st">P1</text>
+      <rect x="10" y="107" width="60" height="36" rx="5" class="sbox"/><text x="40" y="131" class="st">P2</text>
+      <rect x="10" y="162" width="60" height="36" rx="5" class="sbox"/><text x="40" y="186" class="st">P3</text>
+      <g>
+        <rect x="116" y="60" width="110" height="130" rx="6" class="sbox sp"/><text x="171" y="88" class="st">S1</text>
+        <rect x="132" y="104" width="78" height="18" rx="3" class="sbox"/><rect x="132" y="128" width="78" height="18" rx="3" class="sbox"/><rect x="132" y="152" width="78" height="18" rx="3" class="sbox"/>
+        <rect x="262" y="60" width="110" height="130" rx="6" class="sbox sp"/><text x="317" y="88" class="st">S2</text>
+        <rect x="278" y="104" width="78" height="18" rx="3" class="sbox"/><rect x="278" y="128" width="78" height="18" rx="3" class="sbox"/><rect x="278" y="152" width="78" height="18" rx="3" class="sbox"/>
+        <rect x="408" y="60" width="110" height="130" rx="6" class="sbox sp"/><text x="463" y="88" class="st">S3</text>
+        <rect x="424" y="104" width="78" height="18" rx="3" class="sbox"/><rect x="424" y="128" width="78" height="18" rx="3" class="sbox"/><rect x="424" y="152" width="78" height="18" rx="3" class="sbox"/>
+        <rect x="554" y="60" width="110" height="130" rx="6" class="sbox sp"/><text x="609" y="88" class="st">S4</text>
+        <rect x="570" y="104" width="78" height="18" rx="3" class="sbox"/><rect x="570" y="128" width="78" height="18" rx="3" class="sbox"/><rect x="570" y="152" width="78" height="18" rx="3" class="sbox"/>
+      </g>
+      <text x="171" y="214" class="slab">n₁ strojov</text><text x="317" y="214" class="slab">n₂ strojov</text><text x="463" y="214" class="slab">n₃ strojov</text><text x="609" y="214" class="slab">n₄ strojov</text>
+      <text x="740" y="131" class="st">hotové</text>
+      <text x="244" y="112" class="slab">pr</text><text x="390" y="112" class="slab">pr</text><text x="536" y="112" class="slab">pr</text>
+    </svg>
+    <figcaption>Linka (flowshop): tri výrobky prechádzajú štyrmi stupňami. Na každom stupni je <i>n</i><sub>s</sub> rovnakých paralelných strojov (na obrázku po tri, ako v optime). Rozhoduje sa o počte strojov; <i>pr</i> je výrobná rýchlosť medzi stupňami.</figcaption>
+  </figure>
+
+  <h3>Vstupné údaje</h3>
+  <p>Údaje sú prevzaté z modelu <code>jit.gms</code> (tabuľka <code>dat</code>, ktorá sa v ňom odvoláva na tabuľku 10.16 zdrojovej knihy). Riadky sú výrobky, stĺpce stupne.</p>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>Parameter</th><th>Výrobok</th><th class="n">S1</th><th class="n">S2</th><th class="n">S3</th><th class="n">S4</th></tr></thead>
+    <tbody>
+      <tr><td rowspan="3"><i>α</i> koeficient spracovateľského nákladu</td><td>P1</td><td class="n">2</td><td class="n">1,5</td><td class="n">3</td><td class="n">2</td></tr>
+      <tr><td>P2</td><td class="n">3</td><td class="n">2,5</td><td class="n">1</td><td class="n">2</td></tr>
+      <tr><td>P3</td><td class="n">2</td><td class="n">2</td><td class="n">2</td><td class="n">1</td></tr>
+      <tr><td rowspan="3"><i>β</i> náklad nevyváženosti (× 10⁵)</td><td>P1</td><td class="n">60</td><td class="n">90</td><td class="n">60</td><td class="n">80</td></tr>
+      <tr><td>P2</td><td class="n">90</td><td class="n">80</td><td class="n">80</td><td class="n">70</td></tr>
+      <tr><td>P3</td><td class="n">80</td><td class="n">100</td><td class="n">80</td><td class="n">90</td></tr>
+      <tr><td rowspan="3"><i>π</i> váha priority (podiel kapacity)</td><td>P1</td><td class="n">0,2</td><td class="n">0,4</td><td class="n">0,5</td><td class="n">0,5</td></tr>
+      <tr><td>P2</td><td class="n">0,6</td><td class="n">0,3</td><td class="n">0,3</td><td class="n">0,2</td></tr>
+      <tr><td>P3</td><td class="n">0,2</td><td class="n">0,3</td><td class="n">0,2</td><td class="n">0,3</td></tr>
+      <tr><td rowspan="3"><i>κ</i> zrýchlenie za drahší stroj</td><td>P1</td><td class="n">0,2</td><td class="n">0,3</td><td class="n">0,4</td><td class="n">0,3</td></tr>
+      <tr><td>P2</td><td class="n">0,1</td><td class="n">0,4</td><td class="n">0,3</td><td class="n">0,2</td></tr>
+      <tr><td>P3</td><td class="n">0,2</td><td class="n">0,3</td><td class="n">0,2</td><td class="n">0,2</td></tr>
+    </tbody></table></div>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>Údaj</th><th class="n">P1 / S1</th><th class="n">P2 / S2</th><th class="n">P3 / S3</th><th class="n">S4</th></tr></thead>
+    <tbody>
+      <tr><td>dopyt <i>δ</i><sub>p</sub> [ks]</td><td class="n">3&nbsp;000</td><td class="n">2&nbsp;000</td><td class="n">4&nbsp;000</td><td class="n"></td></tr>
+      <tr><td>veľkosť dávky <i>q</i><sub>p</sub> [ks/dávku], na všetkých stupňoch rovnaká</td><td class="n">800</td><td class="n">700</td><td class="n">900</td><td class="n"></td></tr>
+      <tr><td>cena stroja <i>μ</i><sub>s</sub> [p. j.]</td><td class="n">5&nbsp;000</td><td class="n">5&nbsp;500</td><td class="n">4&nbsp;000</td><td class="n">6&nbsp;000</td></tr>
+      <tr><td>spotreba zdrojov na stroj <i>ω</i><sub>s</sub></td><td class="n">60</td><td class="n">50</td><td class="n">80</td><td class="n">40</td></tr>
+    </tbody></table></div>
+  <p>Investičný rozpočet je <i>M</i> = 6&nbsp;000&nbsp;000 p. j. a zdroje (napr. plocha alebo príkon) sú obmedzené na <i>Ω</i> = 3&nbsp;000 jednotiek. Náklady sú v peňažných jednotkách (p. j.); pôvodný model jednotky neuvádza. Váhy <i>π</i> na každom stupni dávajú súčet 1 (kapacita stupňa sa rozdelí celá), čo <code>jit.gms</code> aj kontroluje príkazom <code>abort</code>.</p>
+  <p class="note"><b>Fyzika nelinearity.</b> Jeden stroj na stupni <i>s</i> spracuje dávku výrobku <i>p</i> za čas <span class="m"><i>τ</i><sub>ps</sub> = <i>q</i><sub>p</sub> (1 − <i>κ</i><sub>ps</sub> · 10⁻⁵ · <i>μ</i><sub>s</sub>)</span>; drahší stroj je teda o niečo rýchlejší. Výrobok dostane podiel <i>π</i><sub>ps</sub> kapacity, takže výrobná rýchlosť v dávkach za časovú jednotku je <span class="m"><i>pr</i><sub>ps</sub> = <i>π</i><sub>ps</sub> <i>n</i><sub>s</sub> / <i>τ</i><sub>ps</sub></span>. Treba vyrobiť <span class="m"><i>σ</i><sub>p</sub> = <i>δ</i><sub>p</sub> / <i>q</i><sub>p</sub></span> dávok, čo trvá <i>σ</i>/<i>pr</i>. Spracovateľský náklad je úmerný tomuto času, teda <b>nepriamo úmerný výrobnej rýchlosti</b>: <span class="m"><i>α</i> <i>σ</i> / <i>pr</i></span>. Dvojnásobný počet strojov ho zníži na polovicu, ale investíciu zdvojnásobí.</p>
+</section>
+
+<section class="band txt" id="teoria">
+  <h2>3 Teória: prečo je to úloha MINLP</h2>
+  <p>Optimalizačné úlohy sa delia podľa toho, aké premenné obsahujú a aké funkcie v nich vystupujú:</p>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>Typ</th><th>Premenné</th><th>Funkcie</th><th>Typický riešič</th></tr></thead>
+    <tbody>
+      <tr><td><b>LP</b></td><td>spojité</td><td>lineárne</td><td>CPLEX, HiGHS</td></tr>
+      <tr><td><b>MILP</b></td><td>spojité + celočíselné</td><td>lineárne</td><td>CPLEX, HiGHS, Gurobi</td></tr>
+      <tr><td><b>NLP</b></td><td>spojité</td><td>nelineárne</td><td>CONOPT, IPOPT</td></tr>
+      <tr><td><b>MINLP</b></td><td>spojité + celočíselné</td><td>nelineárne</td><td>SBB, DICOPT, BARON, SCIP</td></tr>
+    </tbody></table></div>
+  <p>Naša úloha obsahuje oba druhy premenných:</p>
+  <ul>
+    <li><b>celočíselné</b>: počet strojov <i>n</i><sub>s</sub> ∈ {1, 2, 3, …}; pol stroja kúpiť nemožno,</li>
+    <li><b>spojité</b>: výrobné rýchlosti <i>pr</i><sub>ps</sub> a pomocné premenné <i>dpr</i><sub>ps</sub> pre absolútnu hodnotu rozdielu rýchlostí.</li>
+  </ul>
+  <p>Spracovateľský náklad <i>α σ</i>/<i>pr</i> je nelineárny. Spojenie celočíselných premenných a nelinearity dáva <b>MINLP</b>. V úlohe PROCSEL boli celočíselné premenné binárne (postaviť áno/nie); tu je to <b>všeobecné celé číslo</b>, ktoré hovorí <i>koľko</i>. Riešiče s ním pracujú rovnako: v relaxácii ho pustia spojito a potom vetvia (<i>n</i> ≤ 2 alebo <i>n</i> ≥ 3).</p>
+
+  <h3>Celé číslo ako „počet vypínačov“</h3>
+  <p>Počet strojov si môžeme predstaviť ako niekoľko binárnych vypínačov za sebou: kúpiť prvý stroj, druhý, tretí… Každý ďalší stroj stojí rovnako (<i>μ</i><sub>s</sub>), ale prináša stále menšiu úsporu spracovania, lebo funkcia 1/<i>n</i> klesá čoraz pomalšie (z 1 stroja na 2 sa náklad zníži o polovicu, z 3 na 4 len o dvanástinu). Optimum je tam, kde úspora z ďalšieho stroja prestane prevyšovať jeho cenu.</p>
+  <div class="box">
+    <h4>Fixné a variabilné náklady</h4>
+    <p>V úlohe PROCSEL bol <b>fixný náklad</b> cena za existenciu procesu a <b>variabilný náklad</b> rástol s prietokom. Tu je logika rovnaká, len posunutá: <b>investícia</b> <i>μ</i><sub>s</sub> <i>n</i><sub>s</sub> je fixná zložka (platí sa za každý kúpený stroj, nech vyrába čokoľvek) a <b>spracovateľský náklad</b> je prevádzková zložka, ktorá závisí od toho, ako dlho je výroba na stroji.</p>
+    <p>Pre jeden stupeň bez penalizácie JIT je to známa úloha typu „ekonomická veľkosť objednávky“: <span class="m"><i>C</i>/<i>n</i> + <i>μ n</i></span> má minimum pri <span class="m"><i>n</i>* = √(<i>C</i>/<i>μ</i>)</span>. Rovnako sa rozhoduje v strojárskej výrobe: druhé CNC centrum je fixný náklad, ktorý sa oplatí, len ak skráti priebežnú dobu a ušetrí na strojnom čase a kooperácii viac, ako stojí.</p>
+  </div>
+
+  <h3>Absolútna hodnota bez nelinearity</h3>
+  <p>Penalizácia JIT obsahuje |<i>pr</i><sub>ps</sub> − <i>pr</i><sub>p,s+1</sub>|. Absolútna hodnota nie je hladká, čo NLP riešičom vadí. Štandardný trik: zavedieme pomocnú premennú <i>dpr</i> ≥ 0 a dve lineárne nerovnice</p>
+  <div class="eqn"><span class="m"><i>dpr</i> ≥ <i>pr</i><sub>s</sub> − <i>pr</i><sub>s+1</sub>, &emsp; <i>dpr</i> ≥ <i>pr</i><sub>s+1</sub> − <i>pr</i><sub>s</sub></span><span class="en"></span></div>
+  <p>Keďže <i>dpr</i> v účelovej funkcii minimalizujeme s kladným koeficientom <i>β</i>, v optime sa jedna z nerovníc splní ako rovnosť a <i>dpr</i> = |<i>pr</i><sub>s</sub> − <i>pr</i><sub>s+1</sub>|. Trik funguje <b>len pri minimalizácii s kladným koeficientom</b>; keby sme absolútnu hodnotu chceli maximalizovať, bolo by treba binárnu premennú.</p>
+  <p class="note"><b>Zásada modelovania:</b> celočíselné premenné majú vystupovať <b>lineárne</b>. V <code>jit.gms</code> preto nie je náklad zapísaný ako <i>α σ τ</i>/(<i>π n</i>), ale cez spojitú rýchlosť <i>pr</i> = <i>π n</i>/<i>τ</i> (lineárna väzba na <i>n</i>) a nelineárny člen <i>α σ</i>/<i>pr</i>. Ten je pre <i>pr</i> &gt; 0 konvexný, takže celý model je <b>konvexná MINLP</b> (tak ho klasifikuje aj knižnica MINLPLib, inštancia jit1).</p>
+</section>
+
+<section class="band txt" id="model">
+  <h2>4 Matematický model krok za krokom</h2>
+  <h3>4.1 Premenné</h3>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>Premenná</th><th>Význam</th><th>Typ</th></tr></thead>
+    <tbody>
+      <tr><td><i>n</i><sub>s</sub></td><td>počet strojov na stupni <i>s</i></td><td>celočíselná, ≥ 1</td></tr>
+      <tr><td><i>pr</i><sub>ps</sub></td><td>výrobná rýchlosť výrobku <i>p</i> na stupni <i>s</i> [dávky za časovú jednotku]</td><td>spojitá, ≥ <i>π</i>/<i>τ</i></td></tr>
+      <tr><td><i>dpr</i><sub>ps</sub></td><td>absolútny rozdiel rýchlostí stupňov <i>s</i> a <i>s</i>+1</td><td>spojitá, ≥ 0</td></tr>
+    </tbody></table></div>
+  <p>Odvodené parametre (počítajú sa vopred, nie sú to premenné):</p>
+  <div class="eqn"><span class="m"><i>τ</i><sub>ps</sub> = <i>q</i><sub>p</sub> (1 − <i>κ</i><sub>ps</sub> · 10⁻⁵ · <i>μ</i><sub>s</sub>), &emsp; <i>σ</i><sub>p</sub> = <i>δ</i><sub>p</sub> / <i>q</i><sub>p</sub></span><span class="en">(0)</span></div>
+  <p>Napríklad pre P1 na S1: <i>τ</i> = 800 · (1 − 0,2&nbsp;·&nbsp;10⁻⁵ · 5&nbsp;000) = 792, <i>σ</i> = 3&nbsp;000 / 800 = 3,75 dávky.</p>
+
+  <h3>4.2 Ohraničenia</h3>
+  <p><b>(2) Výrobná rýchlosť</b> je úmerná počtu strojov:</p>
+  <div class="eqn"><span class="m"><i>pr</i><sub>ps</sub> = (<i>π</i><sub>ps</sub> / <i>τ</i><sub>ps</sub>) · <i>n</i><sub>s</sub></span><span class="en">(2)</span></div>
+  <p><b>(3) Investičný rozpočet</b> a <b>(4) obmedzené zdroje</b>:</p>
+  <div class="eqn"><span class="m">∑<sub><i>s</i></sub> <i>μ</i><sub>s</sub> <i>n</i><sub>s</sub> ≤ <i>M</i></span><span class="en">(3)</span></div>
+  <div class="eqn"><span class="m">∑<sub><i>s</i></sub> <i>ω</i><sub>s</sub> <i>n</i><sub>s</sub> ≤ <i>Ω</i></span><span class="en">(4)</span></div>
+  <p><b>(5), (6) Absolútna hodnota</b> rozdielu rýchlostí susedných stupňov, pre <i>s</i> = 1, 2, 3:</p>
+  <div class="eqn"><span class="m"><i>dpr</i><sub>ps</sub> ≥ <i>pr</i><sub>ps</sub> − <i>pr</i><sub>p,s+1</sub></span><span class="en">(5)</span></div>
+  <div class="eqn"><span class="m"><i>dpr</i><sub>ps</sub> ≥ <i>pr</i><sub>p,s+1</sub> − <i>pr</i><sub>ps</sub></span><span class="en">(6)</span></div>
+  <p><b>(7) Celočíselnosť</b>: <span class="m"><i>n</i><sub>s</sub> ∈ {1, 2, 3, …}</span>. Dolná hranica <i>n</i> ≥ 1 vyjadruje, že každý stupeň musí mať aspoň jeden stroj; zároveň drží <i>pr</i> &gt; 0, takže 1/<i>pr</i> je vždy definované.</p>
+
+  <h3>4.3 Účelová funkcia</h3>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>Zložka</th><th>Výraz</th><th>Ako sa správa pri raste <i>n</i></th></tr></thead>
+    <tbody>
+      <tr><td>spracovanie</td><td class="m">∑<sub><i>p</i>,<i>s</i></sub> <i>α</i><sub>ps</sub> <i>σ</i><sub>p</sub> / <i>pr</i><sub>ps</sub></td><td>klesá ako 1/<i>n</i></td></tr>
+      <tr><td>nevyváženosť (JIT)</td><td class="m">∑<sub><i>p</i></sub> ∑<sub><i>s</i>&lt;4</sub> <i>β</i><sub>ps</sub> · 10⁵ · <i>dpr</i><sub>ps</sub></td><td>závisí od rozdielov medzi stupňami</td></tr>
+      <tr><td>investícia</td><td class="m">∑<sub><i>s</i></sub> <i>μ</i><sub>s</sub> <i>n</i><sub>s</sub></td><td>rastie lineárne</td></tr>
+    </tbody></table></div>
+  <div class="eqn"><span class="m">min <i>Z</i> = ∑<sub><i>p</i>,<i>s</i></sub> <i>α</i><sub>ps</sub><i>σ</i><sub>p</sub>/<i>pr</i><sub>ps</sub> + ∑<sub><i>p</i></sub>∑<sub><i>s</i>&lt;4</sub> <i>β</i><sub>ps</sub><i>dpr</i><sub>ps</sub> + ∑<sub><i>s</i></sub> <i>μ</i><sub>s</sub><i>n</i><sub>s</sub></span><span class="en">(1)</span></div>
+  <p>Model (1)–(7) má 4 celočíselné premenné, 12 rýchlostí, 12 pomocných premenných (v rovniciach sa použije 9) a 32 ohraničení. GAMS ho po zostavení hlási ako 26 stĺpcov (vrátane premennej účelovej funkcie) a 33 riadkov.</p>
+  <p class="note"><b>Užitočné pozorovanie:</b> keď sú <i>n</i><sub>s</sub> pevné, všetky ostatné premenné sú dané vzorcami (2), (5), (6). Celá úloha je teda v skutočnosti funkciou štyroch celých čísel. Pri 1 až 8 strojoch na stupeň je to 8⁴ = 4096 plánov, ktoré sa dajú všetky prepočítať za zlomok sekundy. To využijeme na kontrolu riešičov a v interaktívnom modeli.</p>
+</section>
+
+<section class="band txt" id="riesice">
+  <h2>5 Ako MINLP riešič hľadá riešenie</h2>
+  <p>Úplný prepočet tu funguje, pri 20 stupňoch s 1 až 8 strojmi by to však bolo 8²⁰ ≈ 10¹⁸ plánov. MINLP riešiče preto prehľadávajú inteligentne. V GAMSPy máme k dispozícii dva: <b>SBB</b> (súčasť základnej inštalácie) a <b>DICOPT</b> (doinštaluje sa).</p>
+
+  <h3>5.1 Relaxácia: dolná hranica nákladov</h3>
+  <p>Obe metódy začínajú <b>relaxáciou</b>: <i>n</i><sub>s</sub> sa pustí ako spojité číslo a vyrieši sa NLP. Výsledok <i>n</i> = (2,897; 2,719; 2,747; 2,741) s nákladmi <b>173&nbsp;346,10</b> nie je realizovateľný (stroje sa nedajú deliť), ale žiadny celočíselný plán nemôže byť lacnejší. Je to <b>dolná hranica</b>. Skutočné optimum 173&nbsp;983,33 je od nej vzdialené len o 0,37 %.</p>
+
+  <h3>5.2 SBB: vetvenie a ohraničovanie (Branch and Bound)</h3>
+  <p>SBB rieši NLP relaxácie v uzloch stromu. Ak má niektoré <i>n</i><sub>s</sub> neceločíselnú hodnotu, napr. 2,897, vytvorí dve vetvy: <i>n</i><sub>1</sub> ≤ 2 a <i>n</i><sub>1</sub> ≥ 3. Vetva, ktorej relaxácia je drahšia ako najlepší nájdený celočíselný plán, sa <b>oreže</b>. Skutočný záznam SBB pre náš model:</p>
+  <div class="scroll"><table class="data">
+    <thead><tr><th class="n">Uzol</th><th class="n">Hĺbka</th><th class="n">Relaxácia</th><th class="n">Neceločíselných <i>n</i></th><th class="n">Najlepší plán</th><th class="n">Medzera</th></tr></thead>
+    <tbody>
+      <tr><td class="n">0</td><td class="n">0</td><td class="n">173&nbsp;346,10</td><td class="n">4</td><td class="n">–</td><td class="n">–</td></tr>
+      <tr><td class="n">1</td><td class="n">1</td><td class="n">173&nbsp;379,42</td><td class="n">3</td><td class="n">–</td><td class="n">–</td></tr>
+      <tr><td class="n">2</td><td class="n">2</td><td class="n">173&nbsp;841,49</td><td class="n">2</td><td class="n">–</td><td class="n">–</td></tr>
+      <tr><td class="n">3</td><td class="n">3</td><td class="n">173&nbsp;863,06</td><td class="n">2</td><td class="n">–</td><td class="n">–</td></tr>
+      <tr><td class="n">4</td><td class="n">4</td><td class="n">173&nbsp;873,36</td><td class="n">1</td><td class="n">–</td><td class="n">–</td></tr>
+      <tr class="best"><td class="n">5</td><td class="n">5</td><td class="n">173&nbsp;983,33</td><td class="n">0</td><td class="n">173&nbsp;983,33</td><td class="n">0,37 %</td></tr>
+      <tr><td class="n">6 – 9</td><td class="n">4 – 1</td><td>orezané</td><td class="n">–</td><td class="n">173&nbsp;983,33</td><td class="n">0,35 % → 0,06 %</td></tr>
+      <tr><td class="n">10</td><td class="n">0</td><td>orezané</td><td class="n">–</td><td class="n">173&nbsp;983,33</td><td class="n">0</td></tr>
+    </tbody></table></div>
+  <p>SBB ponorom do hĺbky (uzly 1 až 5) našlo plán 3&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3 a potom dokázalo, že všetky ostatné vetvy sú horšie. Celkovo 10 uzlov a 12 NLP úloh; medzera 0 znamená <b>dokázané optimum</b>. Pri konvexnom modeli je dolná hranica z relaxácie platná, takže SBB tu globálne optimum zaručuje.</p>
+
+  <h3>5.3 DICOPT: metóda vonkajšej aproximácie (Outer Approximation)</h3>
+  <p>DICOPT strieda dva typy podúloh:</p>
+  <ol>
+    <li><b>NLP</b>: pri pevných <i>n</i> (v prvom kroku relaxovaných) sa vyrieši NLP; dá skutočný náklad plánu, teda hornú hranicu.</li>
+    <li><b>MIP master</b>: nelineárny člen 1/<i>pr</i> sa nahradí dotyčnicami v doteraz navštívených bodoch. Vznikne MILP, ktoré navrhne nový plán <i>n</i> a dolnú hranicu nákladov.</li>
+  </ol>
+  <p>Skutočný záznam DICOPT pre náš model (výstup z GAMSPy s <code>output=sys.stdout</code>, predvolené nastavenie). Plán ku každej hodnote sme dohľadali v úplnom prepočte:</p>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>Krok</th><th class="n">Iterácia</th><th class="n">Hodnota</th><th>Čo sa stalo</th></tr></thead>
+    <tbody>
+      <tr><td>NLP</td><td class="n">1</td><td class="n">173&nbsp;346,10</td><td>relaxácia, dolná hranica</td></tr>
+      <tr><td>MIP</td><td class="n">1</td><td class="n">173&nbsp;378,90</td><td>master navrhne 1&nbsp;·&nbsp;1&nbsp;·&nbsp;1&nbsp;·&nbsp;1</td></tr>
+      <tr><td>NLP</td><td class="n">2</td><td class="n">272&nbsp;694,04</td><td>1&nbsp;·&nbsp;1&nbsp;·&nbsp;1&nbsp;·&nbsp;1, prvý realizovateľný plán</td></tr>
+      <tr><td>MIP</td><td class="n">2</td><td class="n">173&nbsp;411,71</td><td>master navrhne 2&nbsp;·&nbsp;2&nbsp;·&nbsp;2&nbsp;·&nbsp;2</td></tr>
+      <tr><td>NLP</td><td class="n">3</td><td class="n">183&nbsp;082,51</td><td>2&nbsp;·&nbsp;2&nbsp;·&nbsp;2&nbsp;·&nbsp;2, zlepšenie</td></tr>
+      <tr><td>MIP</td><td class="n">3</td><td class="n">173&nbsp;411,71</td><td>master navrhne 3&nbsp;·&nbsp;2&nbsp;·&nbsp;2&nbsp;·&nbsp;2</td></tr>
+      <tr><td>NLP</td><td class="n">4</td><td class="n">179&nbsp;316,34</td><td>3&nbsp;·&nbsp;2&nbsp;·&nbsp;2&nbsp;·&nbsp;2, zlepšenie</td></tr>
+      <tr><td>MIP</td><td class="n">4</td><td class="n">173&nbsp;444,52</td><td>master navrhne 4&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3</td></tr>
+      <tr class="best"><td>NLP</td><td class="n">5</td><td class="n">176&nbsp;821,33</td><td>4&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3, zlepšenie, výsledok DICOPT</td></tr>
+      <tr><td>MIP</td><td class="n">5</td><td class="n">173&nbsp;444,52</td><td>master navrhne 2&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3</td></tr>
+      <tr><td>NLP</td><td class="n">6</td><td class="n">177&nbsp;749,50</td><td>2&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3, zhoršenie → <b>stop</b></td></tr>
+    </tbody></table></div>
+  <p>DICOPT skončil hláškou <i>Stopped on NLP worsening</i> a vrátil plán <b>4&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3 s nákladmi 176&nbsp;821,33</b>. Skutočné optimum je 3&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3 so 173&nbsp;983,33: riešič je o 2&nbsp;838,00 p. j. (1,6 %) horší, hoci dolná hranica z mastera (173&nbsp;444,52) jasne ukazovala, že lepší plán môže existovať.</p>
+
+  <h3>5.4 Kedy riešiču netreba veriť</h3>
+  <p>Na overenie sme prepočítali všetkých 4096 plánov s 1 až 8 strojmi na stupeň. Desať najlacnejších:</p>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>Plán n</th><th class="n">Spracovanie</th><th class="n">Nevyváženosť</th><th class="n">Investícia</th><th class="n">Zdroje</th><th class="n">Spolu</th></tr></thead>
+    <tbody>
+      <tr class="best"><td>3&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3</td><td class="n">80&nbsp;512,35</td><td class="n">31&nbsp;970,98</td><td class="n">61&nbsp;500,00</td><td class="n">690</td><td class="n">173&nbsp;983,33</td></tr>
+      <tr><td>4&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3</td><td class="n">73&nbsp;908,18</td><td class="n">36&nbsp;413,15</td><td class="n">66&nbsp;500,00</td><td class="n">750</td><td class="n">176&nbsp;821,33</td></tr>
+      <tr><td>2&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3</td><td class="n">93&nbsp;720,68</td><td class="n">27&nbsp;528,82</td><td class="n">56&nbsp;500,00</td><td class="n">630</td><td class="n">177&nbsp;749,50</td></tr>
+      <tr><td>3&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;2</td><td class="n">87&nbsp;965,24</td><td class="n">35&nbsp;357,57</td><td class="n">55&nbsp;500,00</td><td class="n">650</td><td class="n">178&nbsp;822,81</td></tr>
+      <tr><td>3&nbsp;·&nbsp;2&nbsp;·&nbsp;2&nbsp;·&nbsp;2</td><td class="n">107&nbsp;560,19</td><td class="n">25&nbsp;756,15</td><td class="n">46&nbsp;000,00</td><td class="n">520</td><td class="n">179&nbsp;316,34</td></tr>
+      <tr><td>3&nbsp;·&nbsp;2&nbsp;·&nbsp;3&nbsp;·&nbsp;3</td><td class="n">89&nbsp;444,19</td><td class="n">34&nbsp;632,20</td><td class="n">56&nbsp;000,00</td><td class="n">640</td><td class="n">180&nbsp;076,38</td></tr>
+      <tr><td>3&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;4</td><td class="n">76&nbsp;785,90</td><td class="n">36&nbsp;175,30</td><td class="n">67&nbsp;500,00</td><td class="n">730</td><td class="n">180&nbsp;461,20</td></tr>
+      <tr><td>3&nbsp;·&nbsp;4&nbsp;·&nbsp;3&nbsp;·&nbsp;3</td><td class="n">76&nbsp;046,43</td><td class="n">38&nbsp;413,45</td><td class="n">67&nbsp;000,00</td><td class="n">740</td><td class="n">181&nbsp;459,88</td></tr>
+      <tr><td>4&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;2</td><td class="n">81&nbsp;361,07</td><td class="n">39&nbsp;799,74</td><td class="n">60&nbsp;500,00</td><td class="n">710</td><td class="n">181&nbsp;660,80</td></tr>
+      <tr><td>3&nbsp;·&nbsp;2&nbsp;·&nbsp;2&nbsp;·&nbsp;3</td><td class="n">100&nbsp;107,30</td><td class="n">29&nbsp;960,47</td><td class="n">52&nbsp;000,00</td><td class="n">560</td><td class="n">182&nbsp;067,77</td></tr>
+    </tbody></table></div>
+  <p>Model je konvexný, takže zlyhanie DICOPT nespôsobila nekonvexnosť. Príčinou je:</p>
+  <ol>
+    <li><b>Kritérium zastavenia.</b> DICOPT v predvolenom nastavení (<code>stop = 2</code>) končí, keď sa NLP riešenie prvýkrát zhorší. Je to rýchla heuristika, ktorá tu zlyhá: po pláne 4&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3 prišiel horší plán 2&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3 a výpočet sa zastavil skôr, ako master navrhol 3&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3. S voľbou <code>stop = 1</code> DICOPT pokračuje, kým sa dolná hranica z mastera nevyrovná najlepšiemu plánu. V 7. iterácii nájde 173&nbsp;983,33 a skončí, keď master dá 176&nbsp;782,75, teda viac ako nájdený plán (<i>Stopped on crossover</i>).</li>
+  </ol>
+  <p>Na okraj: DICOPT v zázname hlási aj <i>4 missing bounds on discrete variables</i> a pre svoje celočíselné rezy predpokladá hranicu 10&nbsp;000. Pre počet strojov je dobrým zvykom zadať rozumnú hornú hranicu, napr. <code>n.up[s] = 20</code>. Príčinou zlyhania to však nie je: s touto hranicou vráti DICOPT pri <code>stop = 2</code> ten istý plán 4&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3.</p>
+  <p>Ešte poučnejší je prípad bez penalizácie JIT (kapitola 7): vtedy je prvá dotyčnica v relaxovanom optime <b>vodorovná</b> (relaxácia je stacionárny bod súčtu <i>C</i>/<i>n</i> + <i>μn</i>), master nedokáže rozlíšiť plány a DICOPT aj so <code>stop = 1</code> skončí po 20 iteráciách (limit <code>maxcycles</code>) s plánom 4&nbsp;·&nbsp;3&nbsp;·&nbsp;2&nbsp;·&nbsp;2 a nákladmi 148&nbsp;524,18, hoci optimum 4&nbsp;·&nbsp;3&nbsp;·&nbsp;4&nbsp;·&nbsp;3 stojí 139&nbsp;076,63. S <code>maxcycles = 200</code> ho nájde po 35 iteráciách.</p>
+  <div class="box">
+    <h4>Ako to v praxi riešiť</h4>
+    <ul>
+      <li><b>Iný riešič:</b> pre konvexné MINLP je SBB (branch and bound) spoľahlivé; tu našlo optimum vo všetkých scenároch.</li>
+      <li><b>Prísnejšie kritérium zastavenia</b> DICOPT (<code>stop = 1</code>) a pri potrebe viac iterácií (<code>maxcycles</code>).</li>
+      <li><b>Horné hranice</b> pre celočíselné premenné.</li>
+      <li><b>Globálny riešič</b> (BARON, SCIP, ANTIGONE): zaručuje globálne optimum aj pri nekonvexných úlohách, je však pomalší a vyžaduje licenciu. Knižnica MINLPLib uvádza pre túto úlohu (inštancia jit1) dolné hranice z riešičov BARON, SCIP, ANTIGONE a ďalších zhodne 173&nbsp;983,33.</li>
+      <li>Pri malých úlohách <b>úplný prepočet</b> všetkých plánov, ako v tabuľke vyššie.</li>
+    </ul>
+  </div>
+</section>
+<section class="band txt" id="gamspy">
+  <h2>6 Riešenie v GAMSPy</h2>
+  <p><b>GAMSPy</b> je knižnica pre Python, ktorá sprístupňuje modelovací systém GAMS a jeho riešiče. Model sa zapisuje v Pythone, ale stavebné prvky (množiny, parametre, premenné, rovnice, model) zodpovedajú tým v GAMS. Na rozdiel od PROCSEL tu pracujeme s <b>indexovanými</b> symbolmi: množinami výrobkov <code>p</code> a stupňov <code>s</code>.</p>
+
+  <h3>6.1 Inštalácia</h3>
+  <div class="code"><span class="lang">terminál</span><button class="copy" type="button">Kopírovať</button><pre><code>pip install gamspy
+gamspy install solver dicopt</code></pre></div>
+  <p>Základná inštalácia obsahuje bezplatnú licenciu pre menšie modely a riešiče vrátane SBB, CONOPT a CPLEX. DICOPT sa doinštaluje druhým príkazom; v tomto materiáli ho potrebujeme na porovnanie.</p>
+
+  <h3>6.2 Ako sa GAMS prepisuje do GAMSPy</h3>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>GAMS (jit.gms)</th><th>GAMSPy</th></tr></thead>
+    <tbody>
+      <tr><td><code>Set p / p1*p3 /;</code></td><td><code>p = Set(m, "p", records=["p1", "p2", "p3"])</code></td></tr>
+      <tr><td><code>Parameter mu(s);</code> + dáta</td><td><code>mu = Parameter(m, "mu", domain=s, records=...)</code></td></tr>
+      <tr><td><code>tau(p,s) = q(p,s)*(1 - ...);</code></td><td><code>tau[p, s] = q[p, s] * (1 - ...)</code></td></tr>
+      <tr><td><code>Integer Variable n(s);</code></td><td><code>n = Variable(m, "n", type="integer", domain=s)</code></td></tr>
+      <tr><td><code>n.lo(s) = 1;</code></td><td><code>n.lo[s] = 1</code></td></tr>
+      <tr><td><code>prdef(p,s).. pr(p,s) =e= pi(p,s)/tau(p,s)*n(s);</code></td><td><code>prdef[p, s] = pr[p, s] == pi[p, s] / tau[p, s] * n[s]</code></td></tr>
+      <tr><td><code>sum(s, mu(s)*n(s))</code></td><td><code>Sum(s, mu[s] * n[s])</code></td></tr>
+      <tr><td><code>pr(p,s+1)</code></td><td><code>pr[p, s.lead(1)]</code></td></tr>
+      <tr><td><code>abs1(p,s)$(ord(s) &lt; card(s))..</code></td><td><code>abs1[p, s].where[Ord(s) &lt; Card(s)] = ...</code></td></tr>
+      <tr><td><code>sum((p,s)$(ord(s) &lt; card(s)), ...)</code></td><td><code>Sum(Domain(p, s).where[Ord(s) &lt; Card(s)], ...)</code></td></tr>
+      <tr><td><code>option optCr = 0;</code></td><td><code>gp.Options(relative_optimality_gap=0)</code></td></tr>
+      <tr><td><code>solve jit using minlp min obj;</code></td><td><code>Model(..., problem="MINLP", sense="min", objective=...)</code> a <code>.solve(solver="SBB")</code></td></tr>
+      <tr><td><code>display n.l;</code></td><td><code>n.toDense()</code> alebo <code>n.records</code></td></tr>
+    </tbody></table></div>
+
+  <h3>6.3 Model krok za krokom</h3>
+  <p><b>Krok 0: kontajner, množiny a dáta.</b> Všetky symboly žijú v jednom objekte <code>Container</code>. Dvojrozmerné tabuľky zadáme ako polia numpy (riadky výrobky, stĺpce stupne). Odvodené parametre <i>τ</i> a <i>σ</i> sa vypočítajú priradením, presne ako v GAMS; GAMSPy priradenie vykoná okamžite.</p>
+  <div class="code"><span class="lang">python · krok 0</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tk">import</span> sys
+
+<span class="tk">import</span> numpy <span class="tk">as</span> np
+<span class="tk">import</span> gamspy <span class="tk">as</span> gp
+<span class="tk">from</span> gamspy <span class="tk">import</span> Card, Container, Domain, Equation, Model, Ord, Parameter, Set, Sum, Variable
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 0: Container  -  holds all symbols of the model (like one .gms file)</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+m = Container()
+
+p = Set(m, <span class="ts">&quot;p&quot;</span>, records=[<span class="ts">&quot;p1&quot;</span>, <span class="ts">&quot;p2&quot;</span>, <span class="ts">&quot;p3&quot;</span>], description=<span class="ts">&quot;products&quot;</span>)
+s = Set(m, <span class="ts">&quot;s&quot;</span>, records=[<span class="ts">&quot;s1&quot;</span>, <span class="ts">&quot;s2&quot;</span>, <span class="ts">&quot;s3&quot;</span>, <span class="ts">&quot;s4&quot;</span>], description=<span class="ts">&quot;stages&quot;</span>)
+
+<span class="tc"># data of jit.gms (table dat), rows = products p1..p3, columns = stages s1..s4</span>
+alpha = Parameter(m, <span class="ts">&quot;alpha&quot;</span>, domain=[p, s], description=<span class="ts">&quot;processing cost coefficient&quot;</span>,
+                  records=np.array([[<span class="tn">2.0</span>, <span class="tn">1.5</span>, <span class="tn">3.0</span>, <span class="tn">2.0</span>], [<span class="tn">3.0</span>, <span class="tn">2.5</span>, <span class="tn">1.0</span>, <span class="tn">2.0</span>], [<span class="tn">2.0</span>, <span class="tn">2.0</span>, <span class="tn">2.0</span>, <span class="tn">1.0</span>]]))
+beta = Parameter(m, <span class="ts">&quot;beta&quot;</span>, domain=[p, s], description=<span class="ts">&quot;imbalance cost coefficient&quot;</span>,
+                 records=np.array([[<span class="tn">60</span>, <span class="tn">90</span>, <span class="tn">60</span>, <span class="tn">80</span>], [<span class="tn">90</span>, <span class="tn">80</span>, <span class="tn">80</span>, <span class="tn">70</span>], [<span class="tn">80</span>, <span class="tn">100</span>, <span class="tn">80</span>, <span class="tn">90</span>]]) * <span class="tn">1e5</span>)
+kappa = Parameter(m, <span class="ts">&quot;kappa&quot;</span>, domain=[p, s], description=<span class="ts">&quot;speed-up per unit of machine cost&quot;</span>,
+                  records=np.array([[<span class="tn">.2</span>, <span class="tn">.3</span>, <span class="tn">.4</span>, <span class="tn">.3</span>], [<span class="tn">.1</span>, <span class="tn">.4</span>, <span class="tn">.3</span>, <span class="tn">.2</span>], [<span class="tn">.2</span>, <span class="tn">.3</span>, <span class="tn">.2</span>, <span class="tn">.2</span>]]))
+pi = Parameter(m, <span class="ts">&quot;pi&quot;</span>, domain=[p, s], description=<span class="ts">&quot;priority weight (share of stage capacity)&quot;</span>,
+               records=np.array([[<span class="tn">.2</span>, <span class="tn">.4</span>, <span class="tn">.5</span>, <span class="tn">.5</span>], [<span class="tn">.6</span>, <span class="tn">.3</span>, <span class="tn">.3</span>, <span class="tn">.2</span>], [<span class="tn">.2</span>, <span class="tn">.3</span>, <span class="tn">.2</span>, <span class="tn">.3</span>]]))
+q = Parameter(m, <span class="ts">&quot;q&quot;</span>, domain=[p, s], description=<span class="ts">&quot;batch size&quot;</span>,
+              records=np.array([[<span class="tn">800</span>] * <span class="tn">4</span>, [<span class="tn">700</span>] * <span class="tn">4</span>, [<span class="tn">900</span>] * <span class="tn">4</span>]))
+delta = Parameter(m, <span class="ts">&quot;delta&quot;</span>, domain=p, description=<span class="ts">&quot;demand&quot;</span>, records=np.array([<span class="tn">3000</span>, <span class="tn">2000</span>, <span class="tn">4000</span>]))
+mu = Parameter(m, <span class="ts">&quot;mu&quot;</span>, domain=s, description=<span class="ts">&quot;machine cost&quot;</span>,
+               records=np.array([<span class="tn">5000</span>, <span class="tn">5500</span>, <span class="tn">4000</span>, <span class="tn">6000</span>]))
+omega = Parameter(m, <span class="ts">&quot;omega&quot;</span>, domain=s, description=<span class="ts">&quot;resource need per machine&quot;</span>,
+                  records=np.array([<span class="tn">60</span>, <span class="tn">50</span>, <span class="tn">80</span>, <span class="tn">40</span>]))
+M_budget = <span class="tn">6e6</span>      <span class="tc"># max money for investment</span>
+bigomega = <span class="tn">3000</span>     <span class="tc"># max resource for all machines</span>
+
+<span class="tc"># derived data (same assignments as in jit.gms)</span>
+tau = Parameter(m, <span class="ts">&quot;tau&quot;</span>, domain=[p, s], description=<span class="ts">&quot;processing time of one batch&quot;</span>)
+sigma = Parameter(m, <span class="ts">&quot;sigma&quot;</span>, domain=[p, s], description=<span class="ts">&quot;number of batches (cycles)&quot;</span>)
+tau[p, s] = q[p, s] * (<span class="tn">1</span> - kappa[p, s] * <span class="tn">1e-5</span> * mu[s])   <span class="tc"># a dearer machine is faster</span>
+sigma[p, s] = delta[p] / q[p, s]</code></pre></div>
+  <p><b>Krok 1: premenné.</b> Počet strojov je <code>type="integer"</code> s dolnou hranicou 1. Rýchlosť <i>pr</i> dostane dolnú hranicu rovnú rýchlosti jedného stroja; tým sa riešič nikdy nedostane k deleniu nulou v 1/<i>pr</i>.</p>
+  <div class="code"><span class="lang">python · krok 1</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 1: Variables (+ bounds)</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+n = Variable(m, <span class="ts">&quot;n&quot;</span>, type=<span class="ts">&quot;integer&quot;</span>, domain=s, description=<span class="ts">&quot;number of machines&quot;</span>)
+pr = Variable(m, <span class="ts">&quot;pr&quot;</span>, domain=[p, s], description=<span class="ts">&quot;production rate&quot;</span>)
+dpr = Variable(m, <span class="ts">&quot;dpr&quot;</span>, type=<span class="ts">&quot;positive&quot;</span>, domain=[p, s], description=<span class="ts">&quot;|rate difference| to next stage&quot;</span>)
+n.lo[s] = <span class="tn">1</span>                       <span class="tc"># every stage needs at least one machine</span>
+pr.lo[p, s] = pi[p, s] / tau[p, s]  <span class="tc"># rate of one machine, keeps 1/pr finite</span></code></pre></div>
+  <p><b>Krok 2: rovnice.</b> Indexovaná rovnica sa definuje pre všetky prvky domény naraz. Rovnice absolútnej hodnoty platia len pre prvé tri stupne: podmienka <code>.where[Ord(s) &lt; Card(s)]</code> zodpovedá <code>$(ord(s) &lt; card(s))</code> v GAMS a <code>s.lead(1)</code> znamená „nasledujúci stupeň“.</p>
+  <div class="code"><span class="lang">python · krok 2</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 2: Equations  (numbers as in the text: (2) rate, (3) budget,</span>
+<span class="tc">#                    (4) resource, (5)+(6) absolute value of rate difference)</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+prdef = Equation(m, <span class="ts">&quot;prdef&quot;</span>, domain=[p, s])
+prdef[p, s] = pr[p, s] == pi[p, s] / tau[p, s] * n[s]                          <span class="tc"># (2)</span>
+
+budget = Equation(m, <span class="ts">&quot;budget&quot;</span>)
+budget[...] = Sum(s, mu[s] * n[s]) &lt;= M_budget                                 <span class="tc"># (3)</span>
+
+resource = Equation(m, <span class="ts">&quot;resource&quot;</span>)
+resource[...] = Sum(s, omega[s] * n[s]) &lt;= bigomega                            <span class="tc"># (4)</span>
+
+abs1 = Equation(m, <span class="ts">&quot;abs1&quot;</span>, domain=[p, s])
+abs1[p, s].where[Ord(s) &lt; Card(s)] = dpr[p, s] &gt;= pr[p, s] - pr[p, s.lead(<span class="tn">1</span>)]  <span class="tc"># (5)</span>
+abs2 = Equation(m, <span class="ts">&quot;abs2&quot;</span>, domain=[p, s])
+abs2[p, s].where[Ord(s) &lt; Card(s)] = dpr[p, s] &gt;= pr[p, s.lead(<span class="tn">1</span>)] - pr[p, s]  <span class="tc"># (6)</span></code></pre></div>
+  <p><b>Krok 3: účelová funkcia.</b> Tri zložky zapíšeme ako samostatné výrazy, aby sa dali neskôr vypísať; modelu sa odovzdá ich súčet. Premenná <code>obj</code> a rovnica <code>objdef</code> z GAMS nie sú potrebné.</p>
+  <div class="code"><span class="lang">python · krok 3</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 3: Objective  -  processing + imbalance + investment, eq. (1)</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+processing = Sum([p, s], alpha[p, s] * sigma[p, s] / pr[p, s])
+imbalance = Sum(Domain(p, s).where[Ord(s) &lt; Card(s)], beta[p, s] * dpr[p, s])
+investment = Sum(s, mu[s] * n[s])
+total_cost = processing + imbalance + investment</code></pre></div>
+  <p><b>Krok 4: model a riešenie.</b> Používame SBB, ktoré tu spoľahlivo nájde optimum. Prepínač <code>--log</code> v príkazovom riadku zapne výpis riešiča (<code>output=sys.stdout</code>), z ktorého je tabuľka v kapitole 5.2.</p>
+  <div class="code"><span class="lang">python · krok 4</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 4: Model and solve</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+jit = Model(m, <span class="ts">&quot;jit&quot;</span>, problem=<span class="ts">&quot;MINLP&quot;</span>, equations=m.getEquations(),
+            sense=<span class="ts">&quot;min&quot;</span>, objective=total_cost)
+
+<span class="tc"># SBB (branch and bound) finds the optimum here. DICOPT with its default</span>
+<span class="tc"># stopping rule (stop=2) stops too early on this model - see chapter 5.</span>
+jit.solve(solver=<span class="ts">&quot;SBB&quot;</span>, options=gp.Options(relative_optimality_gap=<span class="tn">0</span>),
+          output=sys.stdout <span class="tk">if</span> <span class="ts">&quot;--log&quot;</span> <span class="tk">in</span> sys.argv <span class="tk">else</span> <span class="tk">None</span>)</code></pre></div>
+  <p><b>Krok 5: výsledky a ručná kontrola.</b> <code>toDense()</code> vráti hodnoty premennej alebo parametra ako pole numpy. Na konci skript prepočíta všetkých 4096 plánov priamo vzorcami a vypíše najlepší.</p>
+  <div class="code"><span class="lang">python · krok 5</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 5: Results</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tb">print</span>(<span class="ts">&quot;Solver status :&quot;</span>, jit.status)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">Total cost    : </span>{jit.objective_value:<span class="ts">12.2f</span>}<span class="ts">&quot;</span>)
+nl = {r[<span class="ts">&quot;s&quot;</span>]: <span class="tb">round</span>(r[<span class="ts">&quot;level&quot;</span>]) <span class="tk">for</span> _, r <span class="tk">in</span> n.records.iterrows()}
+<span class="tb">print</span>(<span class="ts">&quot;Machines n(s) :&quot;</span>, nl)
+proc_v = <span class="tb">float</span>(np.<span class="tb">sum</span>(alpha.toDense() * sigma.toDense() / pr.toDense()))
+dpr_d = dpr.toDense()[:, :<span class="tn">3</span>]
+imb_v = <span class="tb">float</span>(np.<span class="tb">sum</span>(beta.toDense()[:, :<span class="tn">3</span>] * dpr_d))
+inv_v = <span class="tb">float</span>(np.<span class="tb">sum</span>(mu.toDense() * n.toDense()))
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">  processing  : </span>{proc_v:<span class="ts">12.2f</span>}<span class="ts">&quot;</span>)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">  imbalance   : </span>{imb_v:<span class="ts">12.2f</span>}<span class="ts">&quot;</span>)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">  investment  : </span>{inv_v:<span class="ts">12.2f</span>}<span class="ts">&quot;</span>)
+<span class="tb">print</span>(<span class="ts">&quot;Production rates pr(p,s) [batches per time unit x 1000]:&quot;</span>)
+<span class="tb">print</span>(np.<span class="tb">round</span>(pr.toDense() * <span class="tn">1000</span>, <span class="tn">4</span>))
+<span class="tb">print</span>(<span class="ts">&quot;Budget used   :&quot;</span>, inv_v, <span class="ts">&quot;of&quot;</span>, M_budget)
+<span class="tb">print</span>(<span class="ts">&quot;Resource used :&quot;</span>, <span class="tb">float</span>(np.<span class="tb">sum</span>(omega.toDense() * n.toDense())), <span class="ts">&quot;of&quot;</span>, bigomega)
+
+<span class="tc"># Hand check: for fixed n everything else follows from formulas, so we</span>
+<span class="tc"># evaluate the cost for every n in {1..8}^4 (4096 machine plans) with numpy.</span>
+A, B, PI = alpha.toDense(), beta.toDense(), pi.toDense()
+T, SG, MU, OM = tau.toDense(), sigma.toDense(), mu.toDense(), omega.toDense()
+grid = np.array(np.meshgrid(*[<span class="tb">range</span>(<span class="tn">1</span>, <span class="tn">9</span>)] * <span class="tn">4</span>, indexing=<span class="ts">&quot;ij&quot;</span>)).reshape(<span class="tn">4</span>, -<span class="tn">1</span>).T
+best = <span class="tk">None</span>
+<span class="tk">for</span> nv <span class="tk">in</span> grid:
+    <span class="tk">if</span> MU @ nv &gt; M_budget <span class="tk">or</span> OM @ nv &gt; bigomega:
+        <span class="tk">continue</span>
+    r = PI / T * nv
+    cost = (A * SG / r).<span class="tb">sum</span>() + (B[:, :<span class="tn">3</span>] * <span class="tb">abs</span>(r[:, :<span class="tn">3</span>] - r[:, <span class="tn">1</span>:])).<span class="tb">sum</span>() + MU @ nv
+    <span class="tk">if</span> best <span class="tk">is</span> <span class="tk">None</span> <span class="tk">or</span> cost &lt; best[<span class="tn">0</span>]:
+        best = (cost, <span class="tb">tuple</span>(<span class="tb">int</span>(v) <span class="tk">for</span> v <span class="tk">in</span> nv))
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">Hand check    : best of </span>{<span class="tb">len</span>(grid)}<span class="ts"> plans n = </span>{best[<span class="tn">1</span>]}<span class="ts">, cost = </span>{best[<span class="tn">0</span>]:<span class="ts">.2f</span>}<span class="ts">&quot;</span>)</code></pre></div>
+
+  <h3>6.4 Výsledok</h3>
+  <div class="code"><span class="lang">výstup</span><button class="copy" type="button">Kopírovať</button><pre><code>Solver status : ModelStatus.Integer
+Total cost    :    173983.33
+Machines n(s) : {&#x27;s1&#x27;: 3, &#x27;s2&#x27;: 3, &#x27;s3&#x27;: 3, &#x27;s4&#x27;: 3}
+  processing  :     80512.35
+  imbalance   :     31970.98
+  investment  :     61500.00
+Production rates pr(p,s) [batches per time unit x 1000]:
+[[0.7576 1.5252 1.9055 1.9094]
+ [2.5844 1.3146 1.3013 0.8676]
+ [0.6734 1.0168 0.672  1.0121]]
+Budget used   : 61500.0 of 6000000.0
+Resource used : 690.0 of 3000
+Hand check    : best of 4096 plans n = (3, 3, 3, 3), cost = 173983.33</code></pre></div>
+  <p>Stav <code>ModelStatus.Integer</code> znamená „nájdené celočíselné riešenie“; keďže sme zadali <code>relative_optimality_gap=0</code> a SBB uzavrelo medzeru na 0, je to dokázané optimum. <b>Optimum: 3 stroje na každom stupni, celkové náklady 173&nbsp;983,33 p. j.</b> Ručná kontrola pre stupeň S1:</p>
+  <ul>
+    <li>P1: <i>τ</i> = 792, <i>σ</i> = 3,75, rýchlosť <i>pr</i> = 0,2&nbsp;·&nbsp;3 / 792 = 0,7576&nbsp;·&nbsp;10⁻³ (zhoduje sa s výpisom), spracovanie 2&nbsp;·&nbsp;3,75 / 0,0007576 = 9&nbsp;900,</li>
+    <li>spolu za tri výrobky na S1: 79&nbsp;250 / 3 = 26&nbsp;416,67; za všetky stupne 80&nbsp;512,35,</li>
+    <li>investícia 3 · (5&nbsp;000 + 5&nbsp;500 + 4&nbsp;000 + 6&nbsp;000) = 61&nbsp;500, nevyváženosť 31&nbsp;970,98,</li>
+    <li>spolu 80&nbsp;512,35 + 31&nbsp;970,98 + 61&nbsp;500 = <b>173&nbsp;983,33</b>. Rozpočet (61&nbsp;500 z 6&nbsp;000&nbsp;000) ani zdroje (690 z 3&nbsp;000) nie sú zďaleka vyčerpané.</li>
+  </ul>
+  <p><b>Prečo práve tri stroje všade?</b> Bez penalizácie JIT by sa každý stupeň rozhodoval sám podľa pravidla <i>n</i>* = √(<i>C</i><sub>s</sub>/<i>μ</i><sub>s</sub>), kde <i>C</i><sub>s</sub> je spracovateľský náklad stupňa pri jednom stroji (79&nbsp;250; 53&nbsp;591,04; 63&nbsp;978,67; 44&nbsp;717,33):</p>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>Stupeň</th><th class="n">√(<i>C</i>/<i>μ</i>)</th><th class="n">Najlepšie celé <i>n</i></th><th class="n">S penalizáciou JIT</th></tr></thead>
+    <tbody>
+      <tr><td>S1</td><td class="n">3,98</td><td class="n">4</td><td class="n">3</td></tr>
+      <tr><td>S2</td><td class="n">3,12</td><td class="n">3</td><td class="n">3</td></tr>
+      <tr><td>S3</td><td class="n">4,00</td><td class="n">4</td><td class="n">3</td></tr>
+      <tr><td>S4</td><td class="n">2,73</td><td class="n">3</td><td class="n">3</td></tr>
+    </tbody></table></div>
+  <p>Plán 4&nbsp;·&nbsp;3&nbsp;·&nbsp;4&nbsp;·&nbsp;3 je naozaj optimum úlohy bez JIT (139&nbsp;076,63, kapitola 7). Penalizácia nevyváženosti však trestá rozdiely rýchlostí a tie s počtom strojov rastú (rýchlosť je úmerná <i>n</i>). Štvrtý stroj na S1 a S3 by ušetril na spracovaní menej, než by pridal na nevyváženosti, preto je optimom <b>vyvážená linka 3&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3</b>.</p>
+
+  <details class="full"><summary>Celý skript <code>jit_gamspy.py</code></summary><div class="code"><span class="lang">jit_gamspy.py</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="ts">r&quot;&quot;&quot;
+Equipment Selection in a Just-in-Time Flowshop (MINLP) - GAMSPy
+===============================================================
+GAMS Model Library model jit.gms (SEQ=250), case 1 (base data).
+Gunasekaran, Goyal, Martikainen, Yli-Olli (1993), J. Oper. Res. Soc. 44, 345-353.
+
+Three products P1..P3 pass through four stages S1..S4 in the same order.
+Every stage holds n(s) identical machines (integer decision). More machines
+mean a higher production rate, hence a lower processing cost, but a higher
+investment cost. JIT also penalises different rates of neighbouring stages
+(work-in-process piles up between them).
+
+    P1,P2,P3 --&gt; [ S1 ] --&gt; [ S2 ] --&gt; [ S3 ] --&gt; [ S4 ] --&gt; finished products
+                  n1         n2         n3         n4
+
+Run:  python jit_gamspy.py
+&quot;&quot;&quot;</span>
+
+<span class="tk">import</span> sys
+
+<span class="tk">import</span> numpy <span class="tk">as</span> np
+<span class="tk">import</span> gamspy <span class="tk">as</span> gp
+<span class="tk">from</span> gamspy <span class="tk">import</span> Card, Container, Domain, Equation, Model, Ord, Parameter, Set, Sum, Variable
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 0: Container  -  holds all symbols of the model (like one .gms file)</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+m = Container()
+
+p = Set(m, <span class="ts">&quot;p&quot;</span>, records=[<span class="ts">&quot;p1&quot;</span>, <span class="ts">&quot;p2&quot;</span>, <span class="ts">&quot;p3&quot;</span>], description=<span class="ts">&quot;products&quot;</span>)
+s = Set(m, <span class="ts">&quot;s&quot;</span>, records=[<span class="ts">&quot;s1&quot;</span>, <span class="ts">&quot;s2&quot;</span>, <span class="ts">&quot;s3&quot;</span>, <span class="ts">&quot;s4&quot;</span>], description=<span class="ts">&quot;stages&quot;</span>)
+
+<span class="tc"># data of jit.gms (table dat), rows = products p1..p3, columns = stages s1..s4</span>
+alpha = Parameter(m, <span class="ts">&quot;alpha&quot;</span>, domain=[p, s], description=<span class="ts">&quot;processing cost coefficient&quot;</span>,
+                  records=np.array([[<span class="tn">2.0</span>, <span class="tn">1.5</span>, <span class="tn">3.0</span>, <span class="tn">2.0</span>], [<span class="tn">3.0</span>, <span class="tn">2.5</span>, <span class="tn">1.0</span>, <span class="tn">2.0</span>], [<span class="tn">2.0</span>, <span class="tn">2.0</span>, <span class="tn">2.0</span>, <span class="tn">1.0</span>]]))
+beta = Parameter(m, <span class="ts">&quot;beta&quot;</span>, domain=[p, s], description=<span class="ts">&quot;imbalance cost coefficient&quot;</span>,
+                 records=np.array([[<span class="tn">60</span>, <span class="tn">90</span>, <span class="tn">60</span>, <span class="tn">80</span>], [<span class="tn">90</span>, <span class="tn">80</span>, <span class="tn">80</span>, <span class="tn">70</span>], [<span class="tn">80</span>, <span class="tn">100</span>, <span class="tn">80</span>, <span class="tn">90</span>]]) * <span class="tn">1e5</span>)
+kappa = Parameter(m, <span class="ts">&quot;kappa&quot;</span>, domain=[p, s], description=<span class="ts">&quot;speed-up per unit of machine cost&quot;</span>,
+                  records=np.array([[<span class="tn">.2</span>, <span class="tn">.3</span>, <span class="tn">.4</span>, <span class="tn">.3</span>], [<span class="tn">.1</span>, <span class="tn">.4</span>, <span class="tn">.3</span>, <span class="tn">.2</span>], [<span class="tn">.2</span>, <span class="tn">.3</span>, <span class="tn">.2</span>, <span class="tn">.2</span>]]))
+pi = Parameter(m, <span class="ts">&quot;pi&quot;</span>, domain=[p, s], description=<span class="ts">&quot;priority weight (share of stage capacity)&quot;</span>,
+               records=np.array([[<span class="tn">.2</span>, <span class="tn">.4</span>, <span class="tn">.5</span>, <span class="tn">.5</span>], [<span class="tn">.6</span>, <span class="tn">.3</span>, <span class="tn">.3</span>, <span class="tn">.2</span>], [<span class="tn">.2</span>, <span class="tn">.3</span>, <span class="tn">.2</span>, <span class="tn">.3</span>]]))
+q = Parameter(m, <span class="ts">&quot;q&quot;</span>, domain=[p, s], description=<span class="ts">&quot;batch size&quot;</span>,
+              records=np.array([[<span class="tn">800</span>] * <span class="tn">4</span>, [<span class="tn">700</span>] * <span class="tn">4</span>, [<span class="tn">900</span>] * <span class="tn">4</span>]))
+delta = Parameter(m, <span class="ts">&quot;delta&quot;</span>, domain=p, description=<span class="ts">&quot;demand&quot;</span>, records=np.array([<span class="tn">3000</span>, <span class="tn">2000</span>, <span class="tn">4000</span>]))
+mu = Parameter(m, <span class="ts">&quot;mu&quot;</span>, domain=s, description=<span class="ts">&quot;machine cost&quot;</span>,
+               records=np.array([<span class="tn">5000</span>, <span class="tn">5500</span>, <span class="tn">4000</span>, <span class="tn">6000</span>]))
+omega = Parameter(m, <span class="ts">&quot;omega&quot;</span>, domain=s, description=<span class="ts">&quot;resource need per machine&quot;</span>,
+                  records=np.array([<span class="tn">60</span>, <span class="tn">50</span>, <span class="tn">80</span>, <span class="tn">40</span>]))
+M_budget = <span class="tn">6e6</span>      <span class="tc"># max money for investment</span>
+bigomega = <span class="tn">3000</span>     <span class="tc"># max resource for all machines</span>
+
+<span class="tc"># derived data (same assignments as in jit.gms)</span>
+tau = Parameter(m, <span class="ts">&quot;tau&quot;</span>, domain=[p, s], description=<span class="ts">&quot;processing time of one batch&quot;</span>)
+sigma = Parameter(m, <span class="ts">&quot;sigma&quot;</span>, domain=[p, s], description=<span class="ts">&quot;number of batches (cycles)&quot;</span>)
+tau[p, s] = q[p, s] * (<span class="tn">1</span> - kappa[p, s] * <span class="tn">1e-5</span> * mu[s])   <span class="tc"># a dearer machine is faster</span>
+sigma[p, s] = delta[p] / q[p, s]
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 1: Variables (+ bounds)</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+n = Variable(m, <span class="ts">&quot;n&quot;</span>, type=<span class="ts">&quot;integer&quot;</span>, domain=s, description=<span class="ts">&quot;number of machines&quot;</span>)
+pr = Variable(m, <span class="ts">&quot;pr&quot;</span>, domain=[p, s], description=<span class="ts">&quot;production rate&quot;</span>)
+dpr = Variable(m, <span class="ts">&quot;dpr&quot;</span>, type=<span class="ts">&quot;positive&quot;</span>, domain=[p, s], description=<span class="ts">&quot;|rate difference| to next stage&quot;</span>)
+n.lo[s] = <span class="tn">1</span>                       <span class="tc"># every stage needs at least one machine</span>
+pr.lo[p, s] = pi[p, s] / tau[p, s]  <span class="tc"># rate of one machine, keeps 1/pr finite</span>
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 2: Equations  (numbers as in the text: (2) rate, (3) budget,</span>
+<span class="tc">#                    (4) resource, (5)+(6) absolute value of rate difference)</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+prdef = Equation(m, <span class="ts">&quot;prdef&quot;</span>, domain=[p, s])
+prdef[p, s] = pr[p, s] == pi[p, s] / tau[p, s] * n[s]                          <span class="tc"># (2)</span>
+
+budget = Equation(m, <span class="ts">&quot;budget&quot;</span>)
+budget[...] = Sum(s, mu[s] * n[s]) &lt;= M_budget                                 <span class="tc"># (3)</span>
+
+resource = Equation(m, <span class="ts">&quot;resource&quot;</span>)
+resource[...] = Sum(s, omega[s] * n[s]) &lt;= bigomega                            <span class="tc"># (4)</span>
+
+abs1 = Equation(m, <span class="ts">&quot;abs1&quot;</span>, domain=[p, s])
+abs1[p, s].where[Ord(s) &lt; Card(s)] = dpr[p, s] &gt;= pr[p, s] - pr[p, s.lead(<span class="tn">1</span>)]  <span class="tc"># (5)</span>
+abs2 = Equation(m, <span class="ts">&quot;abs2&quot;</span>, domain=[p, s])
+abs2[p, s].where[Ord(s) &lt; Card(s)] = dpr[p, s] &gt;= pr[p, s.lead(<span class="tn">1</span>)] - pr[p, s]  <span class="tc"># (6)</span>
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 3: Objective  -  processing + imbalance + investment, eq. (1)</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+processing = Sum([p, s], alpha[p, s] * sigma[p, s] / pr[p, s])
+imbalance = Sum(Domain(p, s).where[Ord(s) &lt; Card(s)], beta[p, s] * dpr[p, s])
+investment = Sum(s, mu[s] * n[s])
+total_cost = processing + imbalance + investment
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 4: Model and solve</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+jit = Model(m, <span class="ts">&quot;jit&quot;</span>, problem=<span class="ts">&quot;MINLP&quot;</span>, equations=m.getEquations(),
+            sense=<span class="ts">&quot;min&quot;</span>, objective=total_cost)
+
+<span class="tc"># SBB (branch and bound) finds the optimum here. DICOPT with its default</span>
+<span class="tc"># stopping rule (stop=2) stops too early on this model - see chapter 5.</span>
+jit.solve(solver=<span class="ts">&quot;SBB&quot;</span>, options=gp.Options(relative_optimality_gap=<span class="tn">0</span>),
+          output=sys.stdout <span class="tk">if</span> <span class="ts">&quot;--log&quot;</span> <span class="tk">in</span> sys.argv <span class="tk">else</span> <span class="tk">None</span>)
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 5: Results</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tb">print</span>(<span class="ts">&quot;Solver status :&quot;</span>, jit.status)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">Total cost    : </span>{jit.objective_value:<span class="ts">12.2f</span>}<span class="ts">&quot;</span>)
+nl = {r[<span class="ts">&quot;s&quot;</span>]: <span class="tb">round</span>(r[<span class="ts">&quot;level&quot;</span>]) <span class="tk">for</span> _, r <span class="tk">in</span> n.records.iterrows()}
+<span class="tb">print</span>(<span class="ts">&quot;Machines n(s) :&quot;</span>, nl)
+proc_v = <span class="tb">float</span>(np.<span class="tb">sum</span>(alpha.toDense() * sigma.toDense() / pr.toDense()))
+dpr_d = dpr.toDense()[:, :<span class="tn">3</span>]
+imb_v = <span class="tb">float</span>(np.<span class="tb">sum</span>(beta.toDense()[:, :<span class="tn">3</span>] * dpr_d))
+inv_v = <span class="tb">float</span>(np.<span class="tb">sum</span>(mu.toDense() * n.toDense()))
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">  processing  : </span>{proc_v:<span class="ts">12.2f</span>}<span class="ts">&quot;</span>)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">  imbalance   : </span>{imb_v:<span class="ts">12.2f</span>}<span class="ts">&quot;</span>)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">  investment  : </span>{inv_v:<span class="ts">12.2f</span>}<span class="ts">&quot;</span>)
+<span class="tb">print</span>(<span class="ts">&quot;Production rates pr(p,s) [batches per time unit x 1000]:&quot;</span>)
+<span class="tb">print</span>(np.<span class="tb">round</span>(pr.toDense() * <span class="tn">1000</span>, <span class="tn">4</span>))
+<span class="tb">print</span>(<span class="ts">&quot;Budget used   :&quot;</span>, inv_v, <span class="ts">&quot;of&quot;</span>, M_budget)
+<span class="tb">print</span>(<span class="ts">&quot;Resource used :&quot;</span>, <span class="tb">float</span>(np.<span class="tb">sum</span>(omega.toDense() * n.toDense())), <span class="ts">&quot;of&quot;</span>, bigomega)
+
+<span class="tc"># Hand check: for fixed n everything else follows from formulas, so we</span>
+<span class="tc"># evaluate the cost for every n in {1..8}^4 (4096 machine plans) with numpy.</span>
+A, B, PI = alpha.toDense(), beta.toDense(), pi.toDense()
+T, SG, MU, OM = tau.toDense(), sigma.toDense(), mu.toDense(), omega.toDense()
+grid = np.array(np.meshgrid(*[<span class="tb">range</span>(<span class="tn">1</span>, <span class="tn">9</span>)] * <span class="tn">4</span>, indexing=<span class="ts">&quot;ij&quot;</span>)).reshape(<span class="tn">4</span>, -<span class="tn">1</span>).T
+best = <span class="tk">None</span>
+<span class="tk">for</span> nv <span class="tk">in</span> grid:
+    <span class="tk">if</span> MU @ nv &gt; M_budget <span class="tk">or</span> OM @ nv &gt; bigomega:
+        <span class="tk">continue</span>
+    r = PI / T * nv
+    cost = (A * SG / r).<span class="tb">sum</span>() + (B[:, :<span class="tn">3</span>] * <span class="tb">abs</span>(r[:, :<span class="tn">3</span>] - r[:, <span class="tn">1</span>:])).<span class="tb">sum</span>() + MU @ nv
+    <span class="tk">if</span> best <span class="tk">is</span> <span class="tk">None</span> <span class="tk">or</span> cost &lt; best[<span class="tn">0</span>]:
+        best = (cost, <span class="tb">tuple</span>(<span class="tb">int</span>(v) <span class="tk">for</span> v <span class="tk">in</span> nv))
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">Hand check    : best of </span>{<span class="tb">len</span>(grid)}<span class="ts"> plans n = </span>{best[<span class="tn">1</span>]}<span class="ts">, cost = </span>{best[<span class="tn">0</span>]:<span class="ts">.2f</span>}<span class="ts">&quot;</span>)</code></pre></div></details>
+</section>
+
+<section class="band txt" id="analyza">
+  <h2>7 Analýza citlivosti: keď sa zmenia ceny strojov a dávky</h2>
+  <p>Optimálny plán platí len pre zadané údaje. Pôvodný <code>jit.gms</code> preto rieši v cykle deväť prípadov: mení násobok všetkých veľkostí dávok (<code>multq</code>) a násobok cien strojov (<code>multmu</code>). Riešenie úlohy s celočíselnými premennými sa <b>mení skokovo</b>: kým parameter neprekročí prah, plán ostáva rovnaký a mení sa len cena.</p>
+
+  <h3>7.1 Parametre v GAMSPy</h3>
+  <p>Knoflíky scenárov sú skalárne <b>parametre</b> (<code>Parameter</code>) v slovníku <code>BASE</code>. Model sa zostaví raz; pre nový scenár sa zmenia hodnoty cez <code>setRecords</code>. Dôležitý rozdiel oproti GAMS: priradenie <code>tau[p, s] = ...</code> sa v GAMSPy vykoná <b>hneď</b>, nie pri riešení. Po zmene knoflíka preto treba odvodené dáta prepočítať znova; robí to funkcia <code>derive()</code>.</p>
+  <div class="code"><span class="lang">python · parametre a derive()</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 1: Data. Fixed tables of jit.gms + scenario knobs as Parameters</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+DATA = {
+    <span class="ts">&quot;alpha&quot;</span>: [[<span class="tn">2.0</span>, <span class="tn">1.5</span>, <span class="tn">3.0</span>, <span class="tn">2.0</span>], [<span class="tn">3.0</span>, <span class="tn">2.5</span>, <span class="tn">1.0</span>, <span class="tn">2.0</span>], [<span class="tn">2.0</span>, <span class="tn">2.0</span>, <span class="tn">2.0</span>, <span class="tn">1.0</span>]],
+    <span class="ts">&quot;beta&quot;</span>:  [[<span class="tn">60</span>, <span class="tn">90</span>, <span class="tn">60</span>, <span class="tn">80</span>], [<span class="tn">90</span>, <span class="tn">80</span>, <span class="tn">80</span>, <span class="tn">70</span>], [<span class="tn">80</span>, <span class="tn">100</span>, <span class="tn">80</span>, <span class="tn">90</span>]],     <span class="tc"># x 1e5</span>
+    <span class="ts">&quot;kappa&quot;</span>: [[<span class="tn">.2</span>, <span class="tn">.3</span>, <span class="tn">.4</span>, <span class="tn">.3</span>], [<span class="tn">.1</span>, <span class="tn">.4</span>, <span class="tn">.3</span>, <span class="tn">.2</span>], [<span class="tn">.2</span>, <span class="tn">.3</span>, <span class="tn">.2</span>, <span class="tn">.2</span>]],
+    <span class="ts">&quot;pi&quot;</span>:    [[<span class="tn">.2</span>, <span class="tn">.4</span>, <span class="tn">.5</span>, <span class="tn">.5</span>], [<span class="tn">.6</span>, <span class="tn">.3</span>, <span class="tn">.3</span>, <span class="tn">.2</span>], [<span class="tn">.2</span>, <span class="tn">.3</span>, <span class="tn">.2</span>, <span class="tn">.3</span>]],
+    <span class="ts">&quot;q0&quot;</span>:    [[<span class="tn">800</span>] * <span class="tn">4</span>, [<span class="tn">700</span>] * <span class="tn">4</span>, [<span class="tn">900</span>] * <span class="tn">4</span>],
+}
+tab = {k: Parameter(m, k, domain=[p, s], records=np.array(v, <span class="tb">float</span>)) <span class="tk">for</span> k, v <span class="tk">in</span> DATA.items()}
+alpha, beta0, kappa, pi, q0 = (tab[k] <span class="tk">for</span> k <span class="tk">in</span> (<span class="ts">&quot;alpha&quot;</span>, <span class="ts">&quot;beta&quot;</span>, <span class="ts">&quot;kappa&quot;</span>, <span class="ts">&quot;pi&quot;</span>, <span class="ts">&quot;q0&quot;</span>))
+delta = Parameter(m, <span class="ts">&quot;delta&quot;</span>, domain=p, records=np.array([<span class="tn">3000</span>, <span class="tn">2000</span>, <span class="tn">4000</span>]))
+mu0 = Parameter(m, <span class="ts">&quot;mu0&quot;</span>, domain=s, records=np.array([<span class="tn">5000</span>, <span class="tn">5500</span>, <span class="tn">4000</span>, <span class="tn">6000</span>]))
+omega = Parameter(m, <span class="ts">&quot;omega&quot;</span>, domain=s, records=np.array([<span class="tn">60</span>, <span class="tn">50</span>, <span class="tn">80</span>, <span class="tn">40</span>]))
+
+BASE = {
+    <span class="ts">&quot;multq&quot;</span>: <span class="tn">1.0</span>,      <span class="tc"># multiplier of all batch sizes        (loop of jit.gms)</span>
+    <span class="ts">&quot;multmu&quot;</span>: <span class="tn">1.0</span>,     <span class="tc"># multiplier of all machine costs      (loop of jit.gms)</span>
+    <span class="ts">&quot;wbeta&quot;</span>: <span class="tn">1.0</span>,      <span class="tc"># weight of the imbalance (JIT) penalty</span>
+    <span class="ts">&quot;M&quot;</span>: <span class="tn">6e6</span>,          <span class="tc"># max money for investment</span>
+    <span class="ts">&quot;bigomega&quot;</span>: <span class="tn">3000</span>,  <span class="tc"># max resource for all machines</span>
+}
+par = {k: Parameter(m, k, records=v) <span class="tk">for</span> k, v <span class="tk">in</span> BASE.items()}
+
+q = Parameter(m, <span class="ts">&quot;q&quot;</span>, domain=[p, s])
+mu = Parameter(m, <span class="ts">&quot;mu&quot;</span>, domain=s)
+tau = Parameter(m, <span class="ts">&quot;tau&quot;</span>, domain=[p, s])
+sigma = Parameter(m, <span class="ts">&quot;sigma&quot;</span>, domain=[p, s])
+
+
+<span class="tk">def</span> derive():
+    <span class="ts">&quot;&quot;&quot;Recompute derived data after a knob changed (GAMSPy assigns immediately).&quot;&quot;&quot;</span>
+    q[p, s] = q0[p, s] * par[<span class="ts">&quot;multq&quot;</span>]
+    mu[s] = mu0[s] * par[<span class="ts">&quot;multmu&quot;</span>]
+    tau[p, s] = q[p, s] * (<span class="tn">1</span> - kappa[p, s] * <span class="tn">1e-5</span> * mu[s])
+    sigma[p, s] = delta[p] / q[p, s]
+    pr.lo[p, s] = pi[p, s] / tau[p, s]</code></pre></div>
+  <p>Funkcia <code>solve_case</code> nastaví knoflíky, prepočíta dáta, vyrieši model a vráti náklady a plán (napr. <code>"3333"</code>).</p>
+  <div class="code"><span class="lang">python · solve_case</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 3: solve_case - change knobs, solve, return a small result dict</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tk">def</span> solve_case(solver=SOLVER, **changes):
+    <span class="tk">for</span> k, v <span class="tk">in</span> {**BASE, **changes}.items():
+        par[k].setRecords(v)
+    derive()
+    opts = {<span class="ts">&quot;stop&quot;</span>: DICOPT_STOP} <span class="tk">if</span> solver == <span class="ts">&quot;DICOPT&quot;</span> <span class="tk">else</span> <span class="tk">None</span>
+    jit.solve(solver=solver, options=gp.Options(relative_optimality_gap=<span class="tn">0</span>), solver_options=opts)
+    <span class="tk">return</span> {<span class="ts">&quot;cost&quot;</span>: jit.objective_value, <span class="ts">&quot;plan&quot;</span>: plan(n.toDense())}</code></pre></div>
+  <p>Funkcia <code>enumerate_all</code> slúži ako kontrola. Keďže pri pevnom <i>n</i> sú všetky ostatné premenné dané vzorcami, netreba riešiť 4096 NLP úloh: všetky plány sa ohodnotia naraz maticovými operáciami numpy.</p>
+  <div class="code"><span class="lang">python · enumerate_all</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 4: enumerate_all - exact check. For fixed n(s) every other variable</span>
+<span class="tc"># follows from formulas, so we evaluate all plans n in {1..8}^4.</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+A, B0, K, PI, Q0 = (np.array(DATA[k], <span class="tb">float</span>) <span class="tk">for</span> k <span class="tk">in</span> (<span class="ts">&quot;alpha&quot;</span>, <span class="ts">&quot;beta&quot;</span>, <span class="ts">&quot;kappa&quot;</span>, <span class="ts">&quot;pi&quot;</span>, <span class="ts">&quot;q0&quot;</span>))
+D, MU0, OM = np.array([<span class="tn">3000</span>, <span class="tn">2000</span>, <span class="tn">4000.</span>]), np.array([<span class="tn">5000</span>, <span class="tn">5500</span>, <span class="tn">4000</span>, <span class="tn">6000.</span>]), np.array([<span class="tn">60</span>, <span class="tn">50</span>, <span class="tn">80</span>, <span class="tn">40.</span>])
+GRID = np.array(<span class="tb">list</span>(itertools.product(<span class="tb">range</span>(<span class="tn">1</span>, <span class="tn">9</span>), repeat=<span class="tn">4</span>)), <span class="tb">float</span>)   <span class="tc"># 4096 x 4</span>
+
+
+<span class="tk">def</span> costs(**changes):
+    c = {**BASE, **changes}
+    Q, MU = Q0 * c[<span class="ts">&quot;multq&quot;</span>], MU0 * c[<span class="ts">&quot;multmu&quot;</span>]
+    T = Q * (<span class="tn">1</span> - K * <span class="tn">1e-5</span> * MU)
+    SG = D[:, <span class="tk">None</span>] / Q
+    R = (PI / T)[<span class="tk">None</span>] * GRID[:, <span class="tk">None</span>, :]                       <span class="tc"># plans x p x s</span>
+    tot = ((A * SG)[<span class="tk">None</span>] / R).<span class="tb">sum</span>((<span class="tn">1</span>, <span class="tn">2</span>)) \
+        + c[<span class="ts">&quot;wbeta&quot;</span>] * (B0[<span class="tk">None</span>, :, :<span class="tn">3</span>] * <span class="tn">1e5</span> * <span class="tb">abs</span>(R[:, :, :<span class="tn">3</span>] - R[:, :, <span class="tn">1</span>:])).<span class="tb">sum</span>((<span class="tn">1</span>, <span class="tn">2</span>)) \
+        + GRID @ MU
+    ok = (GRID @ MU &lt;= c[<span class="ts">&quot;M&quot;</span>]) &amp; (GRID @ OM &lt;= c[<span class="ts">&quot;bigomega&quot;</span>])
+    <span class="tk">return</span> np.where(ok, tot, np.inf)
+
+
+<span class="tk">def</span> enumerate_all(**changes):
+    c = costs(**changes)
+    i = <span class="tb">int</span>(np.argmin(c))
+    <span class="tk">return</span> {<span class="ts">&quot;cost&quot;</span>: <span class="tb">float</span>(c[i]), <span class="ts">&quot;plan&quot;</span>: plan(GRID[i])}</code></pre></div>
+
+  <h3>7.2 Výsledky scenárov</h3>
+  <p>Výstup skriptu s DICOPT v predvolenom nastavení; značka <code>!!</code> označuje prípady, keď úplný prepočet našiel lacnejší plán ako riešič:</p>
+  <div class="code"><span class="lang">výstup (DICOPT, stop = 2)</span><button class="copy" type="button">Kopírovať</button><pre><code>solver = DICOPT, DICOPT stop = 2
+scenario             solver plan  solver cost enum plan    enum cost
+case1 (zaklad)              4333    176821.33      3333    173983.33  !! global (enumeration)
+case2 mu x0.5               3333    143524.56      3333    143524.56
+case3 mu x1.5               3222    201766.82      3222    201766.82
+case4 mu x2                 2222    222855.60      2222    222855.60
+case5 mu x2.5               2222    242746.08      2222    242746.08
+case6 q x0.5                2222    204396.50      2222    204396.50
+case7 q x1.5                4333    164683.61      3333    163326.34  !! global (enumeration)
+case8 q x2                  3333    157997.84      3333    157997.84
+case9 q x2.5                3333    154800.74      3333    154800.74
+bez JIT (wbeta=0)           2211    206116.52      4343    139076.62  !! global (enumeration)
+JIT x2 (wbeta=2)            2222    204396.50      2222    204396.50
+zdroje 600                  3222    179316.34      3222    179316.34
+
+Thresholds (exact enumeration, 4000-point sweep + bisection):
+  multmu   =    0.4400: 4444 -&gt; 3444
+  multmu   =    0.4826: 3444 -&gt; 3333
+  multmu   =    1.3328: 3333 -&gt; 3222
+  multmu   =    1.7341: 3222 -&gt; 2222
+  multq    =    0.5382: 2222 -&gt; 2333
+  multq    =    0.5412: 2333 -&gt; 3333
+  multq    =    2.7691: 3333 -&gt; 4333
+  wbeta    =    0.1094: 4343 -&gt; 4333
+  wbeta    =    0.3611: 4333 -&gt; 3333
+  wbeta    =    1.8478: 3333 -&gt; 2333
+  wbeta    =    1.8581: 2333 -&gt; 2222
+  bigomega =  330.0000: 2111 -&gt; 2112
+  bigomega =  340.0000: 2112 -&gt; 2211
+  bigomega =  380.0000: 2211 -&gt; 2212
+  bigomega =  400.0000: 2212 -&gt; 1222
+  bigomega =  410.0000: 1222 -&gt; 2122
+  bigomega =  420.0000: 2122 -&gt; 2221
+  bigomega =  460.0000: 2221 -&gt; 2222
+  bigomega =  520.0000: 2222 -&gt; 3222
+  bigomega =  630.0000: 3222 -&gt; 2333
+  bigomega =  690.0000: 2333 -&gt; 3333</code></pre></div>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>Scenár</th><th>Optimálny plán</th><th class="n">Náklady [p. j.]</th><th>DICOPT, <code>stop = 2</code></th></tr></thead>
+    <tbody>
+      <tr><td>case1, základ</td><td>3&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3</td><td class="n">173&nbsp;983,33</td><td>4&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3 (176&nbsp;821,33)</td></tr>
+      <tr><td>case2, ceny strojov × 0,5</td><td>3&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3</td><td class="n">143&nbsp;524,56</td><td>správne</td></tr>
+      <tr><td>case3, ceny strojov × 1,5</td><td>3&nbsp;·&nbsp;2&nbsp;·&nbsp;2&nbsp;·&nbsp;2</td><td class="n">201&nbsp;766,82</td><td>správne</td></tr>
+      <tr><td>case4, ceny strojov × 2</td><td>2&nbsp;·&nbsp;2&nbsp;·&nbsp;2&nbsp;·&nbsp;2</td><td class="n">222&nbsp;855,60</td><td>správne</td></tr>
+      <tr><td>case5, ceny strojov × 2,5</td><td>2&nbsp;·&nbsp;2&nbsp;·&nbsp;2&nbsp;·&nbsp;2</td><td class="n">242&nbsp;746,08</td><td>správne</td></tr>
+      <tr><td>case6, dávky × 0,5</td><td>2&nbsp;·&nbsp;2&nbsp;·&nbsp;2&nbsp;·&nbsp;2</td><td class="n">204&nbsp;396,50</td><td>správne</td></tr>
+      <tr><td>case7, dávky × 1,5</td><td>3&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3</td><td class="n">163&nbsp;326,34</td><td>4&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3 (164&nbsp;683,61)</td></tr>
+      <tr><td>case8, dávky × 2</td><td>3&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3</td><td class="n">157&nbsp;997,84</td><td>správne</td></tr>
+      <tr><td>case9, dávky × 2,5</td><td>3&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3</td><td class="n">154&nbsp;800,74</td><td>správne</td></tr>
+      <tr><td>bez JIT (váha 0)</td><td>4&nbsp;·&nbsp;3&nbsp;·&nbsp;4&nbsp;·&nbsp;3</td><td class="n">139&nbsp;076,63</td><td>2&nbsp;·&nbsp;2&nbsp;·&nbsp;1&nbsp;·&nbsp;1 (206&nbsp;116,52)</td></tr>
+      <tr><td>JIT × 2 (váha 2)</td><td>2&nbsp;·&nbsp;2&nbsp;·&nbsp;2&nbsp;·&nbsp;2</td><td class="n">204&nbsp;396,50</td><td>správne</td></tr>
+      <tr><td>zdroje <i>Ω</i> = 600</td><td>3&nbsp;·&nbsp;2&nbsp;·&nbsp;2&nbsp;·&nbsp;2</td><td class="n">179&nbsp;316,34</td><td>správne</td></tr>
+    </tbody></table></div>
+  <p>Ten istý skript sme spustili aj s <code>DICOPT_STOP = 1</code>: case1 a case7 sa opravia, prípad bez JIT nie (dôvod je v kapitole 5.4). SBB našlo optimum vo všetkých dvanástich scenároch. Pozor na jemnosť: v cykle štartuje každé riešenie z hodnôt premenných predchádzajúceho scenára, preto DICOPT bez JIT tu skončí v inom pláne (2&nbsp;·&nbsp;2&nbsp;·&nbsp;1&nbsp;·&nbsp;1) ako pri samostatnom behu (4&nbsp;·&nbsp;3&nbsp;·&nbsp;2&nbsp;·&nbsp;2). Heuristický výsledok závisí od štartovacieho bodu, dokázané optimum nie.</p>
+  <p>Dve pozorovania z tabuľky:</p>
+  <ul>
+    <li><b>Drahšie stroje → menej strojov.</b> Pri cenách × 1,5 sa najprv oplatí ušetriť na stupňoch S2 až S4, S1 si tretí stroj ponechá (má najvyšší spracovateľský náklad <i>C</i><sub>1</sub>).</li>
+    <li><b>Menšie dávky pôsobia ako silnejšia penalizácia JIT.</b> Prípady case6 (dávky × 0,5) a JIT × 2 majú <b>presne rovnaké</b> náklady 204&nbsp;396,50. Nie je to náhoda: veľkosť dávky sa zo spracovateľského nákladu vykráti (<i>α σ τ</i>/(<i>π n</i>) = <i>α δ</i> (1 − <i>κ</i>·10⁻⁵<i>μ</i>)/(<i>π n</i>), <i>q</i> tam nie je), zatiaľ čo rýchlosti <i>pr</i> a s nimi nevyváženosť sú úmerné 1/<i>q</i>. Násobok dávok <code>multq</code> je teda to isté ako váha JIT 1/<code>multq</code>.</li>
+  </ul>
+
+  <h3>7.3 Prahové hodnoty</h3>
+  <p>Pri ostatných parametroch na základných hodnotách sa optimum prepína takto (úplný prepočet na 4001 bodoch a spresnenie bisekciou):</p>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>Parameter</th><th class="n">Prah</th><th>Zmena optima</th></tr></thead>
+    <tbody>
+      <tr><td>násobok cien strojov</td><td class="n">0,4400</td><td>pod ním 4&nbsp;·&nbsp;4&nbsp;·&nbsp;4&nbsp;·&nbsp;4, nad ním 3&nbsp;·&nbsp;4&nbsp;·&nbsp;4&nbsp;·&nbsp;4</td></tr>
+      <tr><td>násobok cien strojov</td><td class="n">0,4826</td><td>nad ním 3&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3</td></tr>
+      <tr><td>násobok cien strojov</td><td class="n">1,3328</td><td>nad ním 3&nbsp;·&nbsp;2&nbsp;·&nbsp;2&nbsp;·&nbsp;2</td></tr>
+      <tr><td>násobok cien strojov</td><td class="n">1,7341</td><td>nad ním 2&nbsp;·&nbsp;2&nbsp;·&nbsp;2&nbsp;·&nbsp;2</td></tr>
+      <tr><td>násobok dávok</td><td class="n">0,5382 – 0,5412</td><td>pod 0,5382 2&nbsp;·&nbsp;2&nbsp;·&nbsp;2&nbsp;·&nbsp;2; v úzkom pásme 2&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3; nad 0,5412 3&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3</td></tr>
+      <tr><td>násobok dávok</td><td class="n">2,7691</td><td>nad ním 4&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3</td></tr>
+      <tr><td>váha JIT</td><td class="n">0,1094</td><td>pod ňou 4&nbsp;·&nbsp;3&nbsp;·&nbsp;4&nbsp;·&nbsp;3, nad ňou 4&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3</td></tr>
+      <tr><td>váha JIT</td><td class="n">0,3611</td><td>nad ňou 3&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3</td></tr>
+      <tr><td>váha JIT</td><td class="n">1,8478 – 1,8581</td><td>v úzkom pásme 2&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3, nad ním 2&nbsp;·&nbsp;2&nbsp;·&nbsp;2&nbsp;·&nbsp;2</td></tr>
+      <tr><td>limit zdrojov <i>Ω</i></td><td class="n">690</td><td>pod ním 2&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3 (od 630), ešte nižšie 3&nbsp;·&nbsp;2&nbsp;·&nbsp;2&nbsp;·&nbsp;2 (od 520) atď.</td></tr>
+    </tbody></table></div>
+  <p>Všimnite si zrkadlenie: prahy váhy JIT 0,3611; 1,8478; 1,8581 sú presne prevrátené hodnoty prahov násobku dávok 2,7691; 0,5412; 0,5382. Prah zdrojov 690 je presne spotreba plánu 3&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3 (3 · (60 + 50 + 80 + 40)).</p>
+  <p class="note">V blízkosti prahov sa náklady viacerých plánov líšia veľmi málo; v základnom prípade je druhý najlepší plán drahší len o 1,6 %. Rozhodnutie o počte strojov je tam citlivé na neistotu v cenách a v odhade váhy JIT. Práve v takých situáciách heuristické riešiče najčastejšie zlyhávajú a práve tam sa oplatí analýza citlivosti.</p>
+
+  <details class="full"><summary>Celý skript <code>jit_gamspy_scenarios.py</code></summary><div class="code"><span class="lang">jit_gamspy_scenarios.py</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="ts">r&quot;&quot;&quot;
+Equipment Selection in a JIT Flowshop (MINLP) - GAMSPy, parametric version
+==========================================================================
+Same model as jit_gamspy.py, but the scenario knobs of jit.gms are GAMSPy
+Parameters. The model is built ONCE; for each scenario we only change
+parameter values, recompute the derived data and solve again.
+
+    P1,P2,P3 --&gt; [ S1 ] --&gt; [ S2 ] --&gt; [ S3 ] --&gt; [ S4 ] --&gt; finished products
+                  n1         n2         n3         n4
+
+Run:  python jit_gamspy_scenarios.py
+&quot;&quot;&quot;</span>
+
+<span class="tk">import</span> itertools
+
+<span class="tk">import</span> numpy <span class="tk">as</span> np
+<span class="tk">import</span> gamspy <span class="tk">as</span> gp
+<span class="tk">from</span> gamspy <span class="tk">import</span> Card, Container, Domain, Equation, Model, Ord, Parameter, Set, Sum, Variable
+
+SOLVER = <span class="ts">&quot;DICOPT&quot;</span> <span class="tk">if</span> <span class="ts">&quot;DICOPT&quot;</span> <span class="tk">in</span> gp.utils.getInstalledSolvers(gp.Container().system_directory) <span class="tk">else</span> <span class="ts">&quot;SBB&quot;</span>
+DICOPT_STOP = <span class="tn">2</span>   <span class="tc"># 2 = default (stop when NLP worsens), 1 = stop on crossing bounds</span>
+
+m = Container()
+p = Set(m, <span class="ts">&quot;p&quot;</span>, records=[<span class="ts">&quot;p1&quot;</span>, <span class="ts">&quot;p2&quot;</span>, <span class="ts">&quot;p3&quot;</span>])
+s = Set(m, <span class="ts">&quot;s&quot;</span>, records=[<span class="ts">&quot;s1&quot;</span>, <span class="ts">&quot;s2&quot;</span>, <span class="ts">&quot;s3&quot;</span>, <span class="ts">&quot;s4&quot;</span>])
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 1: Data. Fixed tables of jit.gms + scenario knobs as Parameters</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+DATA = {
+    <span class="ts">&quot;alpha&quot;</span>: [[<span class="tn">2.0</span>, <span class="tn">1.5</span>, <span class="tn">3.0</span>, <span class="tn">2.0</span>], [<span class="tn">3.0</span>, <span class="tn">2.5</span>, <span class="tn">1.0</span>, <span class="tn">2.0</span>], [<span class="tn">2.0</span>, <span class="tn">2.0</span>, <span class="tn">2.0</span>, <span class="tn">1.0</span>]],
+    <span class="ts">&quot;beta&quot;</span>:  [[<span class="tn">60</span>, <span class="tn">90</span>, <span class="tn">60</span>, <span class="tn">80</span>], [<span class="tn">90</span>, <span class="tn">80</span>, <span class="tn">80</span>, <span class="tn">70</span>], [<span class="tn">80</span>, <span class="tn">100</span>, <span class="tn">80</span>, <span class="tn">90</span>]],     <span class="tc"># x 1e5</span>
+    <span class="ts">&quot;kappa&quot;</span>: [[<span class="tn">.2</span>, <span class="tn">.3</span>, <span class="tn">.4</span>, <span class="tn">.3</span>], [<span class="tn">.1</span>, <span class="tn">.4</span>, <span class="tn">.3</span>, <span class="tn">.2</span>], [<span class="tn">.2</span>, <span class="tn">.3</span>, <span class="tn">.2</span>, <span class="tn">.2</span>]],
+    <span class="ts">&quot;pi&quot;</span>:    [[<span class="tn">.2</span>, <span class="tn">.4</span>, <span class="tn">.5</span>, <span class="tn">.5</span>], [<span class="tn">.6</span>, <span class="tn">.3</span>, <span class="tn">.3</span>, <span class="tn">.2</span>], [<span class="tn">.2</span>, <span class="tn">.3</span>, <span class="tn">.2</span>, <span class="tn">.3</span>]],
+    <span class="ts">&quot;q0&quot;</span>:    [[<span class="tn">800</span>] * <span class="tn">4</span>, [<span class="tn">700</span>] * <span class="tn">4</span>, [<span class="tn">900</span>] * <span class="tn">4</span>],
+}
+tab = {k: Parameter(m, k, domain=[p, s], records=np.array(v, <span class="tb">float</span>)) <span class="tk">for</span> k, v <span class="tk">in</span> DATA.items()}
+alpha, beta0, kappa, pi, q0 = (tab[k] <span class="tk">for</span> k <span class="tk">in</span> (<span class="ts">&quot;alpha&quot;</span>, <span class="ts">&quot;beta&quot;</span>, <span class="ts">&quot;kappa&quot;</span>, <span class="ts">&quot;pi&quot;</span>, <span class="ts">&quot;q0&quot;</span>))
+delta = Parameter(m, <span class="ts">&quot;delta&quot;</span>, domain=p, records=np.array([<span class="tn">3000</span>, <span class="tn">2000</span>, <span class="tn">4000</span>]))
+mu0 = Parameter(m, <span class="ts">&quot;mu0&quot;</span>, domain=s, records=np.array([<span class="tn">5000</span>, <span class="tn">5500</span>, <span class="tn">4000</span>, <span class="tn">6000</span>]))
+omega = Parameter(m, <span class="ts">&quot;omega&quot;</span>, domain=s, records=np.array([<span class="tn">60</span>, <span class="tn">50</span>, <span class="tn">80</span>, <span class="tn">40</span>]))
+
+BASE = {
+    <span class="ts">&quot;multq&quot;</span>: <span class="tn">1.0</span>,      <span class="tc"># multiplier of all batch sizes        (loop of jit.gms)</span>
+    <span class="ts">&quot;multmu&quot;</span>: <span class="tn">1.0</span>,     <span class="tc"># multiplier of all machine costs      (loop of jit.gms)</span>
+    <span class="ts">&quot;wbeta&quot;</span>: <span class="tn">1.0</span>,      <span class="tc"># weight of the imbalance (JIT) penalty</span>
+    <span class="ts">&quot;M&quot;</span>: <span class="tn">6e6</span>,          <span class="tc"># max money for investment</span>
+    <span class="ts">&quot;bigomega&quot;</span>: <span class="tn">3000</span>,  <span class="tc"># max resource for all machines</span>
+}
+par = {k: Parameter(m, k, records=v) <span class="tk">for</span> k, v <span class="tk">in</span> BASE.items()}
+
+q = Parameter(m, <span class="ts">&quot;q&quot;</span>, domain=[p, s])
+mu = Parameter(m, <span class="ts">&quot;mu&quot;</span>, domain=s)
+tau = Parameter(m, <span class="ts">&quot;tau&quot;</span>, domain=[p, s])
+sigma = Parameter(m, <span class="ts">&quot;sigma&quot;</span>, domain=[p, s])
+
+
+<span class="tk">def</span> derive():
+    <span class="ts">&quot;&quot;&quot;Recompute derived data after a knob changed (GAMSPy assigns immediately).&quot;&quot;&quot;</span>
+    q[p, s] = q0[p, s] * par[<span class="ts">&quot;multq&quot;</span>]
+    mu[s] = mu0[s] * par[<span class="ts">&quot;multmu&quot;</span>]
+    tau[p, s] = q[p, s] * (<span class="tn">1</span> - kappa[p, s] * <span class="tn">1e-5</span> * mu[s])
+    sigma[p, s] = delta[p] / q[p, s]
+    pr.lo[p, s] = pi[p, s] / tau[p, s]
+
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 2: Variables, equations, objective (identical to the base model)</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+n = Variable(m, <span class="ts">&quot;n&quot;</span>, type=<span class="ts">&quot;integer&quot;</span>, domain=s)
+pr = Variable(m, <span class="ts">&quot;pr&quot;</span>, domain=[p, s])
+dpr = Variable(m, <span class="ts">&quot;dpr&quot;</span>, type=<span class="ts">&quot;positive&quot;</span>, domain=[p, s])
+n.lo[s] = <span class="tn">1</span>
+derive()
+
+prdef = Equation(m, <span class="ts">&quot;prdef&quot;</span>, domain=[p, s])
+prdef[p, s] = pr[p, s] == pi[p, s] / tau[p, s] * n[s]
+budget = Equation(m, <span class="ts">&quot;budget&quot;</span>)
+budget[...] = Sum(s, mu[s] * n[s]) &lt;= par[<span class="ts">&quot;M&quot;</span>]
+resource = Equation(m, <span class="ts">&quot;resource&quot;</span>)
+resource[...] = Sum(s, omega[s] * n[s]) &lt;= par[<span class="ts">&quot;bigomega&quot;</span>]
+abs1 = Equation(m, <span class="ts">&quot;abs1&quot;</span>, domain=[p, s])
+abs1[p, s].where[Ord(s) &lt; Card(s)] = dpr[p, s] &gt;= pr[p, s] - pr[p, s.lead(<span class="tn">1</span>)]
+abs2 = Equation(m, <span class="ts">&quot;abs2&quot;</span>, domain=[p, s])
+abs2[p, s].where[Ord(s) &lt; Card(s)] = dpr[p, s] &gt;= pr[p, s.lead(<span class="tn">1</span>)] - pr[p, s]
+
+cost = (Sum([p, s], alpha[p, s] * sigma[p, s] / pr[p, s])
+        + Sum(Domain(p, s).where[Ord(s) &lt; Card(s)], par[<span class="ts">&quot;wbeta&quot;</span>] * beta0[p, s] * <span class="tn">1e5</span> * dpr[p, s])
+        + Sum(s, mu[s] * n[s]))
+jit = Model(m, <span class="ts">&quot;jit&quot;</span>, problem=<span class="ts">&quot;MINLP&quot;</span>, equations=m.getEquations(), sense=<span class="ts">&quot;min&quot;</span>, objective=cost)
+
+
+<span class="tk">def</span> plan(nv):
+    <span class="tk">return</span> <span class="ts">&quot;&quot;</span>.join(<span class="tb">str</span>(<span class="tb">int</span>(<span class="tb">round</span>(v))) <span class="tk">for</span> v <span class="tk">in</span> nv)
+
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 3: solve_case - change knobs, solve, return a small result dict</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tk">def</span> solve_case(solver=SOLVER, **changes):
+    <span class="tk">for</span> k, v <span class="tk">in</span> {**BASE, **changes}.items():
+        par[k].setRecords(v)
+    derive()
+    opts = {<span class="ts">&quot;stop&quot;</span>: DICOPT_STOP} <span class="tk">if</span> solver == <span class="ts">&quot;DICOPT&quot;</span> <span class="tk">else</span> <span class="tk">None</span>
+    jit.solve(solver=solver, options=gp.Options(relative_optimality_gap=<span class="tn">0</span>), solver_options=opts)
+    <span class="tk">return</span> {<span class="ts">&quot;cost&quot;</span>: jit.objective_value, <span class="ts">&quot;plan&quot;</span>: plan(n.toDense())}
+
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 4: enumerate_all - exact check. For fixed n(s) every other variable</span>
+<span class="tc"># follows from formulas, so we evaluate all plans n in {1..8}^4.</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+A, B0, K, PI, Q0 = (np.array(DATA[k], <span class="tb">float</span>) <span class="tk">for</span> k <span class="tk">in</span> (<span class="ts">&quot;alpha&quot;</span>, <span class="ts">&quot;beta&quot;</span>, <span class="ts">&quot;kappa&quot;</span>, <span class="ts">&quot;pi&quot;</span>, <span class="ts">&quot;q0&quot;</span>))
+D, MU0, OM = np.array([<span class="tn">3000</span>, <span class="tn">2000</span>, <span class="tn">4000.</span>]), np.array([<span class="tn">5000</span>, <span class="tn">5500</span>, <span class="tn">4000</span>, <span class="tn">6000.</span>]), np.array([<span class="tn">60</span>, <span class="tn">50</span>, <span class="tn">80</span>, <span class="tn">40.</span>])
+GRID = np.array(<span class="tb">list</span>(itertools.product(<span class="tb">range</span>(<span class="tn">1</span>, <span class="tn">9</span>), repeat=<span class="tn">4</span>)), <span class="tb">float</span>)   <span class="tc"># 4096 x 4</span>
+
+
+<span class="tk">def</span> costs(**changes):
+    c = {**BASE, **changes}
+    Q, MU = Q0 * c[<span class="ts">&quot;multq&quot;</span>], MU0 * c[<span class="ts">&quot;multmu&quot;</span>]
+    T = Q * (<span class="tn">1</span> - K * <span class="tn">1e-5</span> * MU)
+    SG = D[:, <span class="tk">None</span>] / Q
+    R = (PI / T)[<span class="tk">None</span>] * GRID[:, <span class="tk">None</span>, :]                       <span class="tc"># plans x p x s</span>
+    tot = ((A * SG)[<span class="tk">None</span>] / R).<span class="tb">sum</span>((<span class="tn">1</span>, <span class="tn">2</span>)) \
+        + c[<span class="ts">&quot;wbeta&quot;</span>] * (B0[<span class="tk">None</span>, :, :<span class="tn">3</span>] * <span class="tn">1e5</span> * <span class="tb">abs</span>(R[:, :, :<span class="tn">3</span>] - R[:, :, <span class="tn">1</span>:])).<span class="tb">sum</span>((<span class="tn">1</span>, <span class="tn">2</span>)) \
+        + GRID @ MU
+    ok = (GRID @ MU &lt;= c[<span class="ts">&quot;M&quot;</span>]) &amp; (GRID @ OM &lt;= c[<span class="ts">&quot;bigomega&quot;</span>])
+    <span class="tk">return</span> np.where(ok, tot, np.inf)
+
+
+<span class="tk">def</span> enumerate_all(**changes):
+    c = costs(**changes)
+    i = <span class="tb">int</span>(np.argmin(c))
+    <span class="tk">return</span> {<span class="ts">&quot;cost&quot;</span>: <span class="tb">float</span>(c[i]), <span class="ts">&quot;plan&quot;</span>: plan(GRID[i])}
+
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 5: scenarios (9 cases of jit.gms + extra ones) and threshold sweeps</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+CASES = {
+    <span class="ts">&quot;case1 (zaklad)&quot;</span>: {},
+    <span class="ts">&quot;case2 mu x0.5&quot;</span>: {<span class="ts">&quot;multmu&quot;</span>: <span class="tn">0.5</span>}, <span class="ts">&quot;case3 mu x1.5&quot;</span>: {<span class="ts">&quot;multmu&quot;</span>: <span class="tn">1.5</span>},
+    <span class="ts">&quot;case4 mu x2&quot;</span>: {<span class="ts">&quot;multmu&quot;</span>: <span class="tn">2.0</span>}, <span class="ts">&quot;case5 mu x2.5&quot;</span>: {<span class="ts">&quot;multmu&quot;</span>: <span class="tn">2.5</span>},
+    <span class="ts">&quot;case6 q x0.5&quot;</span>: {<span class="ts">&quot;multq&quot;</span>: <span class="tn">0.5</span>}, <span class="ts">&quot;case7 q x1.5&quot;</span>: {<span class="ts">&quot;multq&quot;</span>: <span class="tn">1.5</span>},
+    <span class="ts">&quot;case8 q x2&quot;</span>: {<span class="ts">&quot;multq&quot;</span>: <span class="tn">2.0</span>}, <span class="ts">&quot;case9 q x2.5&quot;</span>: {<span class="ts">&quot;multq&quot;</span>: <span class="tn">2.5</span>},
+    <span class="ts">&quot;bez JIT (wbeta=0)&quot;</span>: {<span class="ts">&quot;wbeta&quot;</span>: <span class="tn">0.0</span>}, <span class="ts">&quot;JIT x2 (wbeta=2)&quot;</span>: {<span class="ts">&quot;wbeta&quot;</span>: <span class="tn">2.0</span>},
+    <span class="ts">&quot;zdroje 600&quot;</span>: {<span class="ts">&quot;bigomega&quot;</span>: <span class="tn">600</span>},
+}
+
+<span class="tk">if</span> __name__ == <span class="ts">&quot;__main__&quot;</span>:
+    <span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">solver = </span>{SOLVER}<span class="ts">, DICOPT stop = </span>{DICOPT_STOP}<span class="ts">&quot;</span>)
+    <span class="tb">print</span>(<span class="ts">f&quot;</span>{<span class="ts">&#x27;scenario&#x27;</span>:<span class="ts">20s</span>}<span class="ts"> </span>{<span class="ts">&#x27;solver plan&#x27;</span>:<span class="ts">&gt;11s</span>}<span class="ts"> </span>{<span class="ts">&#x27;solver cost&#x27;</span>:<span class="ts">&gt;12s</span>}<span class="ts"> </span>{<span class="ts">&#x27;enum plan&#x27;</span>:<span class="ts">&gt;9s</span>}<span class="ts"> </span>{<span class="ts">&#x27;enum cost&#x27;</span>:<span class="ts">&gt;12s</span>}<span class="ts">&quot;</span>)
+    <span class="tk">for</span> name, ch <span class="tk">in</span> CASES.items():
+        r, e = solve_case(**ch), enumerate_all(**ch)
+        flag = <span class="ts">&quot;  !! global (enumeration)&quot;</span> <span class="tk">if</span> e[<span class="ts">&quot;cost&quot;</span>] &lt; r[<span class="ts">&quot;cost&quot;</span>] - <span class="tn">1e-3</span> <span class="tk">else</span> <span class="ts">&quot;&quot;</span>
+        <span class="tb">print</span>(<span class="ts">f&quot;</span>{name:<span class="ts">20s</span>}<span class="ts"> </span>{r[<span class="ts">&#x27;plan&#x27;</span>]:<span class="ts">&gt;11s</span>}<span class="ts"> </span>{r[<span class="ts">&#x27;cost&#x27;</span>]:<span class="ts">12.2f</span>}<span class="ts"> </span>{e[<span class="ts">&#x27;plan&#x27;</span>]:<span class="ts">&gt;9s</span>}<span class="ts"> </span>{e[<span class="ts">&#x27;cost&#x27;</span>]:<span class="ts">12.2f</span>}{flag}<span class="ts">&quot;</span>)
+
+    <span class="tb">print</span>(<span class="ts">&quot;\nThresholds (exact enumeration, 4000-point sweep + bisection):&quot;</span>)
+    <span class="tk">for</span> k, lo, hi <span class="tk">in</span> ((<span class="ts">&quot;multmu&quot;</span>, <span class="tn">0.25</span>, <span class="tn">3.0</span>), (<span class="ts">&quot;multq&quot;</span>, <span class="tn">0.25</span>, <span class="tn">3.0</span>), (<span class="ts">&quot;wbeta&quot;</span>, <span class="tn">0.0</span>, <span class="tn">3.0</span>), (<span class="ts">&quot;bigomega&quot;</span>, <span class="tn">300</span>, <span class="tn">3000</span>)):
+        xs = np.linspace(lo, hi, <span class="tn">4001</span>)
+        pl = [enumerate_all(**{k: x})[<span class="ts">&quot;plan&quot;</span>] <span class="tk">for</span> x <span class="tk">in</span> xs]
+        <span class="tk">for</span> i <span class="tk">in</span> <span class="tb">range</span>(<span class="tn">1</span>, <span class="tb">len</span>(xs)):
+            <span class="tk">if</span> pl[i] != pl[i - <span class="tn">1</span>]:
+                a, b = xs[i - <span class="tn">1</span>], xs[i]
+                <span class="tk">for</span> _ <span class="tk">in</span> <span class="tb">range</span>(<span class="tn">50</span>):
+                    mid = (a + b) / <span class="tn">2</span>
+                    (a, b) = (mid, b) <span class="tk">if</span> enumerate_all(**{k: mid})[<span class="ts">&quot;plan&quot;</span>] == pl[i - <span class="tn">1</span>] <span class="tk">else</span> (a, mid)
+                <span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">  </span>{k:<span class="ts">8s</span>}<span class="ts"> = </span>{(a + b) / <span class="tn">2</span>:<span class="ts">9.4f</span>}<span class="ts">: </span>{pl[i - <span class="tn">1</span>]}<span class="ts"> -&gt; </span>{pl[i]}<span class="ts">&quot;</span>)</code></pre></div></details>
+</section>
+<div class="ia">
+<section class="band">
+  <h2 id="interaktivne">8 Interaktívny model</h2>
+  <p class="mute" id="intro">Celý model z kapitol 4 až 7 na jednej obrazovke. Posuvníky sú priamo pri výrobkoch, stupňoch a obmedzeniach. Výpočet prejde všetkých 8<sup>4</sup> = 4096 plánov s 1 až 8 strojmi na stupeň a pre každý presne spočíta náklady, takže zobrazené riešenie je vždy globálne optimum (výsledky sme porovnali s GAMSPy). Náklady sú v p. j., dopyt a dávka v kusoch, hrúbka čiary je výrobná rýchlosť; vyplnené štvorčeky sú kúpené stroje.</p>
+  <div class="verdict">
+    <div><div class="mute">Optimálny plán n1 · n2 · n3 · n4</div><div class="big" id="vCfg">–</div></div>
+    <div><div class="mute">Celkové náklady [p. j.]</div><div class="big" id="vPr">–</div></div>
+    <div class="btns" id="pre"></div>
+  </div>
+  <div class="warn" id="warn"></div>
+
+  <div id="flow">
+    <svg id="wires" aria-hidden="true"></svg>
+    <div class="u on" id="cP1"><header><b>Výrobok P1</b><small id="tP1"></small></header><div class="bd">
+      <div data-sl="d1"></div><div data-sl="q1"></div>
+      <div class="fx"><div><span>spracovanie</span><span id="kP1"></span></div></div></div></div>
+    <div class="u on" id="cP2"><header><b>Výrobok P2</b><small id="tP2"></small></header><div class="bd">
+      <div data-sl="d2"></div><div data-sl="q2"></div>
+      <div class="fx"><div><span>spracovanie</span><span id="kP2"></span></div></div></div></div>
+    <div class="u on" id="cP3"><header><b>Výrobok P3</b><small id="tP3"></small></header><div class="bd">
+      <div data-sl="d3"></div><div data-sl="q3"></div>
+      <div class="fx"><div><span>spracovanie</span><span id="kP3"></span></div></div></div></div>
+
+    <div class="u on st" id="cS1"><header><b>Stupeň S1</b><small id="tS1"></small></header><div class="bd">
+      <div class="eq">60 zdrojov na stroj</div><div data-sl="mu1"></div><div class="mach" id="mS1"></div>
+      <div class="fx"><div><span>spracovanie</span><span id="aS1"></span></div><div><span>nevyváž. → S2</span><span id="bS1"></span></div><div><span>investícia</span><span id="cS1v"></span></div></div></div></div>
+    <div class="u on st" id="cS2"><header><b>Stupeň S2</b><small id="tS2"></small></header><div class="bd">
+      <div class="eq">50 zdrojov na stroj</div><div data-sl="mu2"></div><div class="mach" id="mS2"></div>
+      <div class="fx"><div><span>spracovanie</span><span id="aS2"></span></div><div><span>nevyváž. → S3</span><span id="bS2"></span></div><div><span>investícia</span><span id="cS2v"></span></div></div></div></div>
+    <div class="u on st" id="cS3"><header><b>Stupeň S3</b><small id="tS3"></small></header><div class="bd">
+      <div class="eq">80 zdrojov na stroj</div><div data-sl="mu3"></div><div class="mach" id="mS3"></div>
+      <div class="fx"><div><span>spracovanie</span><span id="aS3"></span></div><div><span>nevyváž. → S4</span><span id="bS3"></span></div><div><span>investícia</span><span id="cS3v"></span></div></div></div></div>
+    <div class="u on st" id="cS4"><header><b>Stupeň S4</b><small id="tS4"></small></header><div class="bd">
+      <div class="eq">40 zdrojov na stroj</div><div data-sl="mu4"></div><div class="mach" id="mS4"></div>
+      <div class="fx"><div><span>spracovanie</span><span id="aS4"></span></div><div><span>nevyváž.</span><span>posledný stupeň</span></div><div><span>investícia</span><span id="cS4v"></span></div></div></div></div>
+
+    <div class="u on" id="cOut"><header><b>Hotové výrobky</b><small>náklady</small></header><div class="bd">
+      <div data-sl="wbeta"></div>
+      <div class="fx"><div><span>spracovanie</span><span id="oA"></span></div><div><span>nevyváženosť</span><span id="oB"></span></div>
+      <div><span>investícia</span><span id="oC"></span></div><div><span>spolu</span><b id="oT"></b></div></div></div></div>
+
+    <div class="u" id="cLim"><header><b>Scenár a obmedzenia</b><small id="tLim"></small></header><div class="bd">
+      <div data-sl="multq"></div><div data-sl="multmu"></div><div data-sl="Om"></div>
+      <div class="fx"><div><span>zdroje</span><span id="xRes"></span></div><div><span>rozpočet</span><span id="xBud"></span></div></div></div></div>
+  </div>
+</section>
+
+<section class="band two">
+  <div><h3 class="h2like">Rozpis nákladov</h3><p class="mute">Optimálny plán, v p. j.</p><div class="bars" id="bars"></div></div>
+  <div><h3 class="h2like">Najlepšie plány</h3><p class="mute">10 najlacnejších prípustných plánov zo všetkých 4096, náklady v p. j.</p>
+    <div class="scroll"><table><thead><tr><th>Plán n</th><th class="n">Spracovanie</th><th class="n">Nevyváženosť</th><th class="n">Investícia</th><th class="n">Zdroje</th><th class="n">Spolu</th></tr></thead><tbody id="tb"></tbody></table></div></div>
+</section>
+
+<section class="band">
+  <h3 class="h2like">Kedy sa optimum prepne</h3>
+  <p class="mute">O koľko je každý plán, ktorý je niekde v rozsahu optimálny, drahší ako najlepší plán pri danej hodnote jedného parametra; ostatné parametre ostávajú podľa posuvníkov. Hrubá čiara na nule ukazuje, ktorý plán je práve najlepší, zvislá čiara aktuálnu hodnotu.</p>
+  <label for="sw" class="mute">Meniť parameter:</label> <select id="sw"></select>
+  <div class="fig"><svg id="ch" aria-label="Graf nákladov plánov"></svg></div>
+  <div class="legend" id="lg"></div>
+  <ul class="switch" id="sp"></ul>
+</section>
+</div><section class="band txt" id="cvicenia">
+  <h2>9 Cvičenia</h2>
+  <p>Cvičenia 1 a 3 sa dajú robiť priamo v interaktívnom modeli (tlačidlá predvolieb a graf prepínania), ostatné vyžadujú úpravu skriptu. Každý úryvok kódu bol vložený na uvedené miesto a spustený; výsledky v riešeniach pochádzajú z týchto behov.</p>
+
+  <div class="ex">
+    <h3>Cvičenie 1: drahšie stroje, menšie dávky</h3>
+    <p>(a) Ceny všetkých strojov sa zdvojnásobia (case4 z <code>jit.gms</code>). (b) Všetky dávky sa zmenšia na polovicu (case6). Koľko strojov treba na každom stupni a koľko stojí linka? Prečo menšie dávky vedú k <i>menšiemu</i> počtu strojov?</p>
+    <div class="code"><span class="lang">doplniť na koniec jit_gamspy_scenarios.py</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tc"># Exercise 1 - append at the end of jit_gamspy_scenarios.py</span>
+<span class="tk">for</span> ch <span class="tk">in</span> ({<span class="ts">&quot;multmu&quot;</span>: <span class="tn">2.0</span>}, {<span class="ts">&quot;multq&quot;</span>: <span class="tn">0.5</span>}):
+    <span class="tb">print</span>(ch, solve_case(solver=<span class="ts">&quot;SBB&quot;</span>, **ch), enumerate_all(**ch))</code></pre></div>
+    <details><summary>Riešenie</summary>
+      <p>(a) <b>2&nbsp;·&nbsp;2&nbsp;·&nbsp;2&nbsp;·&nbsp;2</b>, náklady <b>222&nbsp;855,60</b>. (b) <b>2&nbsp;·&nbsp;2&nbsp;·&nbsp;2&nbsp;·&nbsp;2</b>, náklady <b>204&nbsp;396,50</b>. SBB aj úplný prepočet dávajú rovnaký výsledok.</p>
+      <p>Pri menších dávkach je dávka hotová rýchlejšie, takže rýchlosti <i>pr</i> v dávkach za časovú jednotku sú dvojnásobné. Spracovateľský náklad sa nezmení (<i>q</i> sa z neho vykráti), ale nevyváženosť sa zdvojnásobí. Rovnaký účinok má váha JIT 2, preto sú náklady totožné so scenárom „JIT × 2“. Viac strojov by rozdiely rýchlostí ešte zväčšilo.</p>
+    </details>
+  </div>
+
+  <div class="ex">
+    <h3>Cvičenie 2: kapacita haly</h3>
+    <p>Do haly sa zmestí najviac 10 strojov. Doplňte ohraničenie, vyriešte model a určte, koľko stojí toto obmedzenie.</p>
+    <div class="code"><span class="lang">doplniť pred krok 4 v jit_gamspy.py</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tc"># Exercise 2 - hall capacity: at most 10 machines in total (insert before Step 4)</span>
+hall = Equation(m, <span class="ts">&quot;hall&quot;</span>)
+hall[...] = Sum(s, n[s]) &lt;= <span class="tn">10</span></code></pre></div>
+    <details><summary>Riešenie</summary>
+      <p>Optimum je <b>3&nbsp;·&nbsp;2&nbsp;·&nbsp;2&nbsp;·&nbsp;2</b> (9 strojov) s nákladmi <b>179&nbsp;316,34</b>. Obmedzenie stojí 179&nbsp;316,34 − 173&nbsp;983,33 = <b>5&nbsp;333,01</b> p. j. Zaujímavé je, že s 10 strojmi sa nič lepšie nenájde: najlepší plán s presne 10 strojmi, 3&nbsp;·&nbsp;2&nbsp;·&nbsp;2&nbsp;·&nbsp;3, stojí 182&nbsp;067,77, lebo desiaty stroj viac zväčší nevyváženosť, než ušetrí na spracovaní. Plán 3&nbsp;·&nbsp;2&nbsp;·&nbsp;2&nbsp;·&nbsp;2 je zároveň optimom pri limite zdrojov <i>Ω</i> = 600.</p>
+    </details>
+  </div>
+
+  <div class="ex">
+    <h3>Cvičenie 3: prahové hodnoty</h3>
+    <p>V interaktívnom modeli vyberte v grafe „Kedy sa optimum prepne“ parameter a odpovedzte: (a) pri akom násobku cien strojov sa oplatí prejsť z 3&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3 na menej strojov? (b) Dopyt po P3 stúpne na 6&nbsp;000 kusov. Zmení sa plán? Od akého dopytu po P3 sa oplatí štvrtý stroj? (c) V akom rozsahu ceny stroja na S1 ostáva optimum 3&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3?</p>
+    <details><summary>Riešenie</summary>
+      <p>(a) Pri násobku <b>1,3328</b> sa plán zmení na 3&nbsp;·&nbsp;2&nbsp;·&nbsp;2&nbsp;·&nbsp;2, pri <b>1,7341</b> na 2&nbsp;·&nbsp;2&nbsp;·&nbsp;2&nbsp;·&nbsp;2.</p>
+      <p>(b) Pri dopyte 6&nbsp;000 ostáva plán <b>3&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3</b>, náklady stúpnu na <b>193&nbsp;763,33</b> (spracovateľský náklad je úmerný dopytu, investícia sa nemení). Štvrtý stroj na S1 (plán 4&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3) sa oplatí od dopytu približne <b>7&nbsp;440</b> kusov. Naopak pod 2&nbsp;381 kusmi stačí 3&nbsp;·&nbsp;2&nbsp;·&nbsp;2&nbsp;·&nbsp;2 a pod 1&nbsp;717 kusmi 2&nbsp;·&nbsp;2&nbsp;·&nbsp;2&nbsp;·&nbsp;2.</p>
+      <p>(c) Pri ostatných údajoch základných ostáva optimum 3&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3 pre cenu stroja na S1 od <b>2&nbsp;200</b> do <b>8&nbsp;670</b> p. j. Pod dolnou hranicou sa oplatí 4&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3, nad hornou 2&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3.</p>
+    </details>
+  </div>
+
+  <div class="ex">
+    <h3>Cvičenie 4: kritérium zastavenia DICOPT</h3>
+    <p>Vyriešte základný model riešičom DICOPT s voľbou <code>stop = 2</code> (predvolená) a <code>stop = 1</code>. Pred každým riešením vynulujte hodnoty premenných, aby riešič štartoval ako pri prvom behu. Porovnajte výsledky s kapitolou 5 a vysvetlite, prečo je vynulovanie potrebné.</p>
+    <div class="code"><span class="lang">doplniť za krok 4 (pred krok 5) v jit_gamspy.py</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tc"># Exercise 4 - DICOPT stopping rule (insert after Step 4, before Step 5)</span>
+<span class="tk">for</span> opts <span class="tk">in</span> ({<span class="ts">&quot;stop&quot;</span>: <span class="tn">2</span>}, {<span class="ts">&quot;stop&quot;</span>: <span class="tn">1</span>}):
+    n.l[s] = <span class="tn">0</span>; pr.l[p, s] = <span class="tn">0</span>; dpr.l[p, s] = <span class="tn">0</span>      <span class="tc"># cold start, as in a fresh run</span>
+    jit.solve(solver=<span class="ts">&quot;DICOPT&quot;</span>, options=gp.Options(relative_optimality_gap=<span class="tn">0</span>), solver_options=opts)
+    <span class="tb">print</span>(opts, <span class="ts">&quot;-&gt;&quot;</span>, [<span class="tb">round</span>(v) <span class="tk">for</span> v <span class="tk">in</span> n.toDense()], <span class="tb">round</span>(jit.objective_value, <span class="tn">2</span>))</code></pre></div>
+    <details><summary>Riešenie</summary>
+      <p><code>stop = 2</code> vráti <b>4&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3</b> s nákladmi <b>176&nbsp;821,33</b>, <code>stop = 1</code> nájde optimum <b>3&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3</b> so <b>173&nbsp;983,33</b>. Bez vynulovania by DICOPT štartoval z optimálneho riešenia, ktoré tesne predtým našlo SBB (krok 4), a aj so <code>stop = 2</code> by vrátil optimum; zlyhanie heuristiky by sa neukázalo. Riešič vždy začína z aktuálnych hodnôt premenných (<code>.l</code>).</p>
+    </details>
+  </div>
+
+  <div class="ex">
+    <h3>Cvičenie 5: rozšírenie haly ako binárne rozhodnutie</h3>
+    <p>Obmedzenie z cvičenia 2 sa dá odstrániť rozšírením haly za fixný náklad <i>F</i>. Zaveďte binárnu premennú <i>y</i> (1 = rozšíriť) a ohraničenie typu big-M <span class="m">∑ <i>n</i><sub>s</sub> ≤ 10 + 65 <i>y</i></span>. Vyriešte pre <i>F</i> = 4&nbsp;000 a <i>F</i> = 6&nbsp;000. Pri akom <i>F</i> sa rozhodnutie mení? Prečo stačí <i>M</i> = 65?</p>
+    <div class="code"><span class="lang">doplniť pred krok 4 v jit_gamspy.py (namiesto cvičenia 2)</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tc"># Exercise 5 - optional hall expansion, binary switch + big-M (insert before Step 4,</span>
+<span class="tc"># instead of the plain hall constraint of exercise 2)</span>
+F = <span class="tn">4000</span>                                     <span class="tc"># fixed cost of the expansion</span>
+y = Variable(m, <span class="ts">&quot;y&quot;</span>, type=<span class="ts">&quot;binary&quot;</span>)          <span class="tc"># 1 = expand the hall</span>
+hall = Equation(m, <span class="ts">&quot;hall&quot;</span>)
+hall[...] = Sum(s, n[s]) &lt;= <span class="tn">10</span> + <span class="tn">65</span> * y      <span class="tc"># 65 = max extra machines (resource limit)</span>
+total_cost = total_cost + F * y</code></pre></div>
+    <details><summary>Riešenie</summary>
+      <p><i>F</i> = 4&nbsp;000: <b><i>y</i> = 1</b>, plán 3&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3, náklady 173&nbsp;983,33 + 4&nbsp;000 = <b>177&nbsp;983,33</b>. <i>F</i> = 6&nbsp;000: <b><i>y</i> = 0</b>, plán 3&nbsp;·&nbsp;2&nbsp;·&nbsp;2&nbsp;·&nbsp;2, náklady <b>179&nbsp;316,34</b>. Rozšírenie sa oplatí, kým je <i>F</i> menšie ako cena obmedzenia z cvičenia 2, teda <b>5&nbsp;333,01</b> p. j.</p>
+      <p>Big-M musí byť dosť veľké, aby pri <i>y</i> = 1 ohraničenie nič neobmedzovalo, ale nie zbytočne veľké (slabá relaxácia). Limit zdrojov 3&nbsp;000 a najmenšia spotreba 40 na stroj dovoľujú najviac 75 strojov, teda 75 − 10 = 65 navyše. Je to tá istá logika fixného nákladu a vypínača ako v úlohe PROCSEL: <i>F</i> · <i>y</i> v účelovej funkcii a <i>y</i> v ohraničení.</p>
+    </details>
+  </div>
+</section>
+
+<section class="band txt" id="zhrnutie">
+  <h2>10 Zhrnutie</h2>
+  <ul>
+    <li>Výber počtu strojov je MINLP s <b>celočíselnými</b> premennými: <i>n</i><sub>s</sub> hovorí koľko, nie či. Riešiče s ním pracujú rovnako ako s binárnymi premennými (relaxácia a vetvenie).</li>
+    <li>Spracovateľský náklad je <b>nepriamo úmerný výrobnej rýchlosti</b> a súperí s <b>investíciou</b>; bez penalizácie JIT dáva každý stupeň pravidlo <i>n</i>* ≈ √(<i>C</i>/<i>μ</i>). Penalizácia JIT ťahá linku k vyváženým rýchlostiam; tu k plánu <b>3&nbsp;·&nbsp;3&nbsp;·&nbsp;3&nbsp;·&nbsp;3</b> s nákladmi <b>173&nbsp;983,33</b>.</li>
+    <li>Absolútna hodnota sa pri minimalizácii zapíše <b>dvoma lineárnymi nerovnicami</b>; celočíselné premenné ostávajú v modeli lineárne a model je konvexný.</li>
+    <li>Aj pri konvexnom modeli môže <b>DICOPT s predvoleným kritériom zastavenia</b> vrátiť horší plán (tu o 1,6 %). SBB, <code>stop = 1</code> alebo úplný prepočet to odhalia.</li>
+    <li>V GAMSPy sa model zapisuje s <b>indexovanými</b> množinami (<code>Set</code>, <code>Sum</code>, <code>.where</code>, <code>s.lead(1)</code>); scenáre sa riešia zmenou parametrov cez <code>setRecords</code> a prepočtom odvodených dát.</li>
+    <li>Optimum sa mení <b>skokovo</b>. Veľkosť dávky pôsobí ako prevrátená váha JIT; prahy cien strojov sú 1,3328 a 1,7341 násobku základných cien.</li>
+  </ul>
+
+  <h3>Literatúra a zdroje</h3>
+  <ul class="refs">
+    <li>Gunasekaran, A., Goyal, S. K., Martikainen, T., Yli-Olli, P.: Equipment Selection Problems in Just-in-Time Manufacturing Systems. <i>Journal of the Operational Research Society</i> 44 (4), 1993, 345–353. <a href="https://doi.org/10.1057/jors.1993.64">doi:10.1057/jors.1993.64</a></li>
+    <li>Gutierrez, R. A., Sahinidis, N. V.: A branch-and-bound approach for machine selection in just-in-time manufacturing systems. <i>International Journal of Production Research</i> 34 (3), 1996, 797–818.</li>
+    <li>GAMS Model Library: jit.gms, Design of Just-in-Time Flowshops (SEQ=250). <a href="https://gams.com/53/gamslib_ml/libhtml/gamslib_jit.html">gams.com</a></li>
+    <li>MINLPLib, inštancia jit1. <a href="https://minlplib.org/jit1.html">minlplib.org/jit1.html</a></li>
+    <li>Duran, M. A., Grossmann, I. E.: An outer-approximation algorithm for a class of mixed-integer nonlinear programs. <i>Mathematical Programming</i> 36, 1986, 307–339.</li>
+    <li>Viswanathan, J., Grossmann, I. E.: A combined penalty function and outer-approximation method for MINLP optimization. <i>Computers &amp; Chemical Engineering</i> 14 (7), 1990, 769–782.</li>
+    <li>Dokumentácia GAMSPy. <a href="https://gamspy.readthedocs.io">gamspy.readthedocs.io</a></li>
+  </ul>
+</section>
+</main>
+
+<script>
+{
+/* --- exact solver: for fixed n(s) every rate follows from n, so all 8^4 = 4096 plans are evaluated --- */
+const ALP=[[2,1.5,3,2],[3,2.5,1,2],[2,2,2,1]];
+const BET=[[60,90,60,80],[90,80,80,70],[80,100,80,90]];   // x 1e5
+const KAP=[[.2,.3,.4,.3],[.1,.4,.3,.2],[.2,.3,.2,.2]];
+const PIW=[[.2,.4,.5,.5],[.6,.3,.3,.2],[.2,.3,.2,.3]];
+const OMG=[60,50,80,40],BUDGET=6e6,NMAX=8;
+function prep(S){
+  const q=[S.q1,S.q2,S.q3].map(v=>v*S.multq),d=[S.d1,S.d2,S.d3],mu=[S.mu1,S.mu2,S.mu3,S.mu4].map(v=>v*S.multmu);
+  const r1=[0,1,2].map(p=>[0,1,2,3].map(s=>PIW[p][s]/(q[p]*(1-KAP[p][s]*1e-5*mu[s]))));
+  const sig=d.map((v,p)=>v/q[p]);
+  const cp=[0,1,2].map(p=>[0,1,2,3].map(s=>ALP[p][s]*sig[p]/r1[p][s]));          // processing = cp/n
+  const C=[0,1,2,3].map(s=>cp[0][s]+cp[1][s]+cp[2][s]);
+  const imb=[0,1,2].map(s=>{const t=[];for(let a=1;a<=NMAX;a++){t[a]=[];for(let b=1;b<=NMAX;b++){let v=0;
+    for(let p=0;p<3;p++)v+=BET[p][s]*1e5*Math.abs(r1[p][s]*a-r1[p][s+1]*b);t[a][b]=v*S.wbeta}}return t});
+  return{q,d,mu,r1,sig,cp,C,imb,Om:S.Om};
+}
+function evalPlan(D,n){
+  let proc=0,inv=0,res=0,imb=0;
+  for(let s=0;s<4;s++){proc+=D.C[s]/n[s];inv+=D.mu[s]*n[s];res+=OMG[s]*n[s]}
+  for(let s=0;s<3;s++)imb+=D.imb[s][n[s]][n[s+1]];
+  return{n,proc,imb,inv,res,tot:proc+imb+inv,feas:res<=D.Om+1e-9&&inv<=BUDGET+1e-9};
+}
+const PLANS=[];for(let a=1;a<=NMAX;a++)for(let b=1;b<=NMAX;b++)for(let c=1;c<=NMAX;c++)for(let e=1;e<=NMAX;e++)PLANS.push([a,b,c,e]);
+const solveAll=S=>{const D=prep(S);return PLANS.map(n=>evalPlan(D,n))};
+const best=R=>R.reduce((a,b)=>b.feas&&(!a.feas||b.tot<a.tot-1e-9)?b:a);
+function bestPlan(S){            // fast loop without allocations, used by the sweep chart
+  const D=prep(S),g=[0,1,2,3].map(s=>{const t=[];for(let k=1;k<=NMAX;k++)t[k]=D.C[s]/k+D.mu[s]*k;return t});
+  let bi=-1,bc=Infinity,i=0;
+  for(let a=1;a<=NMAX;a++)for(let b=1;b<=NMAX;b++)for(let c=1;c<=NMAX;c++)for(let e=1;e<=NMAX;e++,i++){
+    const res=OMG[0]*a+OMG[1]*b+OMG[2]*c+OMG[3]*e,inv=D.mu[0]*a+D.mu[1]*b+D.mu[2]*c+D.mu[3]*e;
+    if(res>D.Om+1e-9||inv>BUDGET+1e-9)continue;
+    const t=g[0][a]+g[1][b]+g[2][c]+g[3][e]+D.imb[0][a][b]+D.imb[1][b][c]+D.imb[2][c][e];
+    if(t<bc-1e-9){bc=t;bi=i}}
+  return{i:bi,tot:bc}}
+function planCost(S,i){const r=evalPlan(prep(S),PLANS[i]);return r.feas?r.tot:Infinity}
+const pname=n=>n.join('\u00a0·\u00a0');
+
+/* --- sweep: best plan along one parameter, switching points refined by bisection --- */
+function sweep(S,k,lo,hi,N){
+  const xs=[],bi=[];
+  for(let i=0;i<=N;i++){const x=lo+(hi-lo)*i/N;xs.push(x);bi.push(bestPlan({...S,[k]:x}).i)}
+  const cur=bestPlan(S).i,ids=[...new Set([...bi,cur])].filter(i=>i>=0);
+  const ys=ids.map(id=>xs.map(x=>planCost({...S,[k]:x},id)));
+  const sp=[];
+  for(let i=1;i<=N;i++)if(bi[i]!==bi[i-1]){let a=xs[i-1],b=xs[i];const ja=bi[i-1],jb=bi[i];
+    for(let t=0;t<50;t++){const m=(a+b)/2;bestPlan({...S,[k]:m}).i===ja?a=m:b=m}
+    sp.push({x:(a+b)/2,from:ja,to:jb})}
+  return{xs,bi,ids,ys,sp};
+}
+
+const P=[
+ {k:'d1',l:'dopyt P1',c:'dopyt',v:3000,min:500,max:8000,st:50,f:0},
+ {k:'q1',l:'dávka P1',c:'dávka',v:800,min:200,max:2500,st:10,f:0},
+ {k:'d2',l:'dopyt P2',c:'dopyt',v:2000,min:500,max:8000,st:50,f:0},
+ {k:'q2',l:'dávka P2',c:'dávka',v:700,min:200,max:2500,st:10,f:0},
+ {k:'d3',l:'dopyt P3',c:'dopyt',v:4000,min:500,max:8000,st:50,f:0},
+ {k:'q3',l:'dávka P3',c:'dávka',v:900,min:200,max:2500,st:10,f:0},
+ {k:'mu1',l:'cena stroja S1',c:'cena stroja',v:5000,min:1000,max:15000,st:50,f:0},
+ {k:'mu2',l:'cena stroja S2',c:'cena stroja',v:5500,min:1000,max:15000,st:50,f:0},
+ {k:'mu3',l:'cena stroja S3',c:'cena stroja',v:4000,min:1000,max:15000,st:50,f:0},
+ {k:'mu4',l:'cena stroja S4',c:'cena stroja',v:6000,min:1000,max:15000,st:50,f:0},
+ {k:'wbeta',l:'váha JIT (nevyváženosť)',c:'váha JIT',v:1,min:0,max:3,st:0.01,f:2},
+ {k:'multq',l:'násobok všetkých dávok',c:'násobok dávok',v:1,min:0.25,max:3,st:0.01,f:2},
+ {k:'multmu',l:'násobok cien strojov',c:'násobok cien strojov',v:1,min:0.25,max:3,st:0.01,f:2},
+ {k:'Om',l:'limit zdrojov',c:'limit zdrojov',v:3000,min:300,max:3000,st:10,f:0}];
+const base=Object.fromEntries(P.map(p=>[p.k,p.v]));
+const PRE={'Základ':{},'Cvičenie 1a: stroje ×2':{multmu:2},'Cvičenie 1b: dávky ×0,5':{multq:0.5},'Bez JIT':{wbeta:0},'Zdroje 600':{Om:600}};
+let S={...base};
+try{const s=JSON.parse(localStorage.getItem('jitsel'));if(s)S={...base,...s}}catch(e){}
+const $=id=>document.getElementById(id);
+const fmt=(x,d=2)=>(Math.abs(x)<5e-7?0:x).toLocaleString('sk-SK',{minimumFractionDigits:d,maximumFractionDigits:d});
+const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const PAL=['--c2','--c3','--ca','--buy','--bad','--c4','--c5','--mute'];
+
+/* --- sliders placed inside the flowshop cards --- */
+document.querySelectorAll('[data-sl]').forEach(d=>{const p=P.find(q=>q.k===d.dataset.sl);d.className='sl';
+  d.innerHTML=`<div class="slh"><label for="s_${p.k}">${p.c}</label><output id="o_${p.k}"></output></div><input type="range" id="s_${p.k}" min="${p.min}" max="${p.max}" step="${p.st}">`});
+for(const p of P){const el=$('s_'+p.k);el.value=S[p.k];el.addEventListener('input',()=>{S[p.k]=+el.value;update()})}
+$('pre').innerHTML=Object.keys(PRE).map(k=>`<button data-pre="${k}">${k}</button>`).join('');
+$('pre').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{S={...base,...PRE[b.dataset.pre]};
+  for(const p of P)$('s_'+p.k).value=S[p.k];update()}));
+for(let s=1;s<=4;s++)$('mS'+s).innerHTML='<i></i>'.repeat(NMAX);
+const sw=$('sw');sw.innerHTML=P.map(p=>`<option value="${p.k}">${p.l}</option>`).join('');
+sw.value='multmu';sw.addEventListener('change',draw);
+
+/* --- wires: one line per product, width = production rate --- */
+const flow=$('flow'),wires=$('wires');let B0=null,D0=null;
+function wire(){
+  if(!B0||getComputedStyle(wires).display==='none')return;
+  const fr=flow.getBoundingClientRect(),q=id=>{const r=$(id).getBoundingClientRect();
+    return{l:r.left-fr.left,r:r.right-fr.left,t:r.top-fr.top,b:r.bottom-fr.top,cy:(r.top+r.bottom)/2-fr.top}};
+  const cols=['--ca','--c2','--c3'];
+  let s='<defs>'+cols.map((v,i)=>`<marker id="m_${i}" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="13" markerHeight="13" orient="auto"><path d="M0 0L10 5L0 10z" fill="${css(v)}"/></marker>`).join('')+'</defs>';
+  const W=(d,rate,p)=>{s+=`<path d="${d}" fill="none" stroke="${css(cols[p])}" stroke-width="${Math.min(14,2+rate*1000*2.2)}" stroke-linejoin="round" stroke-linecap="butt" opacity=".85" marker-end="url(#m_${p})"/>`};
+  const St=[1,2,3,4].map(i=>q('cS'+i)),O=q('cOut'),n=B0.n,r=(p,s)=>D0.r1[p][s]*n[s];
+  for(let p=0;p<3;p++){const Pp=q('cP'+(p+1)),dy=(p-1)*16,y=St[0].cy+dy,gx=(Pp.r+St[0].l)/2+(p-1)*8;
+    W(`M${Pp.r} ${Pp.cy} H${gx} V${y} H${St[0].l-2}`,r(p,0),p);
+    for(let k=0;k<3;k++)W(`M${St[k].r} ${y} H${St[k+1].l-2}`,r(p,k),p);
+    W(`M${St[3].r} ${y} H${O.l-2}`,r(p,3),p)}
+  wires.innerHTML=s;
+}
+
+/* --- update everything --- */
+let R,tmr;
+function update(){
+  try{localStorage.setItem('jitsel',JSON.stringify(S))}catch(e){}
+  for(const p of P)$('o_'+p.k).textContent=fmt(+S[p.k],p.f);
+  const D=prep(S);R=PLANS.map(n=>evalPlan(D,n));const b=best(R);B0=b;D0=D;
+  const free=best(solveAll({...S,Om:1e9}));
+  $('vCfg').textContent=pname(b.n);$('vPr').textContent=fmt(b.tot);
+  $('warn').textContent=b.n.includes(NMAX)?`Optimum leží na hranici ${NMAX} strojov na stupeň; skutočné optimum môže mať ešte viac strojov.`:'';
+  for(let p=0;p<3;p++){let v=0;for(let s=0;s<4;s++)v+=D.cp[p][s]/b.n[s];
+    $('kP'+(p+1)).textContent=fmt(v);$('tP'+(p+1)).textContent=`σ = ${fmt(D.sig[p],2)} dávok`}
+  for(let s=0;s<4;s++){const id='S'+(s+1);$('t'+id).textContent=`n = ${b.n[s]}`;
+    $('m'+id).querySelectorAll('i').forEach((el,i)=>el.classList.toggle('y',i<b.n[s]));
+    $('a'+id).textContent=fmt(D.C[s]/b.n[s]);$('c'+id+'v').textContent=fmt(D.mu[s]*b.n[s]);
+    if(s<3)$('b'+id).textContent=fmt(D.imb[s][b.n[s]][b.n[s+1]])}
+  $('oA').textContent=fmt(b.proc);$('oB').textContent=fmt(b.imb);$('oC').textContent=fmt(b.inv);$('oT').textContent=fmt(b.tot);
+  const lim=pname(free.n)!==pname(b.n);$('cLim').classList.toggle('on',lim);
+  $('tLim').textContent=lim?'limit zdrojov mení optimum':'limit zdrojov neobmedzuje';
+  $('xRes').textContent=`${fmt(b.res,0)} z ${fmt(S.Om,0)}`;$('xBud').textContent=`${fmt(b.inv,0)} z ${fmt(BUDGET,0)}`;
+  const items=[['spracovanie',b.proc,'--c3'],['nevyváženosť',b.imb,'--buy'],['investícia',b.inv,'--bad']];
+  const mx=Math.max(1e-9,...items.map(i=>i[1]));
+  $('bars').innerHTML=items.map(([l,x,c])=>`<div><span>${l}</span><span><i style="width:${x/mx*100}%;background:${css(c)}"></i></span><span>${fmt(x)}</span></div>`).join('')
+    +`<div class="tot"><span>spolu</span><span></span><span>${fmt(b.tot)}</span></div>`;
+  $('tb').innerHTML=R.filter(r=>r.feas).sort((a,c)=>a.tot-c.tot).slice(0,10).map(r=>`<tr class="${r===b?'best':''}"><td>${pname(r.n)}</td>
+    <td class="n">${fmt(r.proc)}</td><td class="n">${fmt(r.imb)}</td><td class="n">${fmt(r.inv)}</td><td class="n">${fmt(r.res,0)}</td><td class="n">${fmt(r.tot)}</td></tr>`).join('');
+  wire();clearTimeout(tmr);tmr=setTimeout(draw,120);
+}
+
+/* --- sweep chart --- */
+const svg=$('ch');
+function draw(){
+  const k=sw.value,pp=P.find(p=>p.k===k),N=400,sv=sweep(S,k,pp.min,pp.max,N),xs=sv.xs;
+  const col=id=>css(PAL[sv.ids.indexOf(id)%PAL.length]);
+  const W=svg.clientWidth,H=svg.clientHeight,nar=W<520,L=nar?52:70,Rm=12,T=26,B=nar?36:44;
+  const env=sv.bi.map((id,i)=>sv.ys[sv.ids.indexOf(id)][i]);
+  const ys=sv.ys.map(r=>r.map((y,i)=>y-env[i]));                    // extra cost vs. best plan
+  const hi=Math.max(1,0.06*Math.max(...env)),lo=-0.04*hi;
+  const X=x=>L+(x-pp.min)/(pp.max-pp.min)*(W-L-Rm),Y=y=>T+(hi-y)/(hi-lo)*(H-T-B);
+  const M=css('--mute'),ln=css('--line');let s=`<defs><clipPath id="clp"><rect x="${L}" y="${T}" width="${W-L-Rm}" height="${H-T-B}"/></clipPath></defs>`;
+  const st=(hi-lo)/(nar?4:6),p10=10**Math.floor(Math.log10(st)),step=[1,2,5,10].map(m=>m*p10).find(m=>m>=st);
+  for(let y=0;y<=hi;y+=step)s+=`<line x1="${L}" x2="${W-Rm}" y1="${Y(y)}" y2="${Y(y)}" stroke="${ln}"/><text x="${L-6}" y="${Y(y)+4}" text-anchor="end" font-size="12" fill="${M}">${fmt(y,0)}</text>`;
+  const xt=nar?4:8;for(let i=0;i<=xt;i++){const x=pp.min+(pp.max-pp.min)*i/xt;s+=`<text x="${X(x)}" y="${H-B+18}" text-anchor="middle" font-size="12" fill="${M}">${fmt(x,pp.f)}</text>`}
+  s+=`<text x="${(L+W-Rm)/2}" y="${H-4}" text-anchor="middle" font-size="13" fill="${M}">${pp.l}</text><text x="${L}" y="${T-2}" font-size="12" fill="${M}">o koľko drahší než najlepší plán [p. j.]</text>`;
+  s+='<g clip-path="url(#clp)">';
+  const line=(pts,c,w,op)=>{let seg=[],o='';const fl=()=>{if(seg.length>1)o+=`<polyline fill="none" stroke="${c}" stroke-width="${w}" stroke-linejoin="round" opacity="${op}" points="${seg.join(' ')}"/>`;seg=[]};
+    pts.forEach(([x,y])=>Number.isFinite(y)?seg.push(X(x)+','+Y(y)):fl());fl();return o};
+  sv.ids.forEach((id,j)=>{s+=line(xs.map((x,i)=>[x,ys[j][i]]),col(id),1.5,.7)});
+  let i0=0;for(let i=1;i<=xs.length;i++)if(i===xs.length||sv.bi[i]!==sv.bi[i0]){const j=sv.ids.indexOf(sv.bi[i0]);
+    s+=line(xs.slice(Math.max(0,i0-1),i).map(x=>[x,0]),col(sv.bi[i0]),5,1);i0=i}
+  s+='</g>';
+  s+=`<line x1="${X(S[k])}" x2="${X(S[k])}" y1="${T}" y2="${H-B}" stroke="${css('--ink')}" stroke-dasharray="4 4"/>`;
+  svg.innerHTML=s;
+  $('lg').innerHTML=sv.ids.map(id=>`<span><i style="background:${col(id)}"></i>${pname(PLANS[id])}</span>`).join('');
+  $('sp').innerHTML=sv.sp.length?sv.sp.map(q=>`<li>pri <b>${pp.l} ≈ ${fmt(q.x,pp.f?4:1)}</b> sa optimum mení z <b>${pname(PLANS[q.from])}</b> na <b>${pname(PLANS[q.to])}</b></li>`).join('')
+    :`<li>V celom rozsahu ostáva optimálny plán <b>${pname(PLANS[sv.bi[0]])}</b>.</li>`;
+}
+
+const ro=new ResizeObserver(draw);ro.observe(svg);
+const rw=new ResizeObserver(wire);rw.observe(flow);
+new MutationObserver(update).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+update();
+}
+</script>
+<script>
+document.querySelectorAll('.code .copy').forEach(b=>b.addEventListener('click',()=>{
+  const pre=b.parentElement.querySelector('pre'),t=pre.innerText,old=b.textContent;
+  const sel=()=>{const r=document.createRange();r.selectNodeContents(pre);const s=getSelection();s.removeAllRanges();s.addRange(r);b.textContent='Označte a skopírujte'};
+  try{navigator.clipboard.writeText(t).then(()=>{b.textContent='Skopírované';setTimeout(()=>b.textContent=old,1500)},sel)}catch(e){sel()}
+}));
+</script>
+</body>
+</html>

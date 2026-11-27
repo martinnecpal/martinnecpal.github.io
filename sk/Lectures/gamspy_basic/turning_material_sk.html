@@ -1,0 +1,1562 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Viacprechodové sústruženie – MINLP v GAMSPy</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+Condensed:wght@600&family=STIX+Two+Text:ital@0;1&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm engineering worksheet, a teaching tool that answers "how many passes and at what cutting conditions?"
+   IDEA: the machining plan as a flowsheet: stock -> rough passes -> finish pass -> part; tool, machine and CO2 as resources
+   PICTURE: live cross-section of the stock split into passes; cards with sliders inside; binding resources in colour
+   COLOUR and TYPE: white sheet, deep ink; stock violet, rough teal, finish blue, machine orange, tool amber, CO2 green; IBM Plex
+   LAYOUT: hero, sticky toc, text chapters (1000px), interactive bands (1480px) */
+
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0d1820);--panel:light-dark(#f2f5f7,#15232d);--ink:light-dark(#0b2233,#e6eef3);
+--mute:light-dark(#66788a,#8a9ba7);--line:light-dark(#d5dde3,#2a3a46);--off:light-dark(#b9c3cb,#3d4d59);
+--ca:light-dark(#6c4fd1,#a690ff);--c1:light-dark(#0b2233,#dbe7ef);--c2:light-dark(#0f8a7e,#35c2b2);--c3:light-dark(#2563c9,#6a9cf0);
+--buy:light-dark(#d9600f,#ff9152);--good:light-dark(#0f8a7e,#35c2b2);--bad:light-dark(#c2362b,#ff7a6e);
+--c4:light-dark(#a16207,#e3b341);--c5:light-dark(#be185d,#f472b6);--c6:light-dark(#4d7c0f,#a3e635);--co2:light-dark(#15803d,#4ade80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,44px) max(3vw,14px);max-width:1480px;margin:0 auto}
+h1{font:600 clamp(28px,3.6vw,44px)/1.05 "IBM Plex Sans Condensed","IBM Plex Sans",sans-serif;margin:0 0 6px;text-wrap:balance}
+h2{font:600 24px/1.15 "IBM Plex Sans Condensed","IBM Plex Sans",sans-serif;margin:0 0 6px}
+p{margin:0 0 10px;max-width:75ch}.mute{color:var(--mute);font-size:14px}
+.verdict{display:flex;flex-wrap:wrap;gap:10px 32px;align-items:end;margin-top:14px}
+.big{font:600 clamp(28px,3.4vw,42px)/1.05 "IBM Plex Sans Condensed",sans-serif;white-space:nowrap}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
+button,select{font:500 15px "IBM Plex Sans",sans-serif;min-height:42px;padding:6px 14px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--ink)}:focus-visible{outline:3px solid var(--c3);outline-offset:2px}
+/* cross-section of the stock */
+#strip{margin-top:16px}#strip svg{width:100%;height:64px;display:block;font-family:"IBM Plex Sans",system-ui,sans-serif}
+/* flowsheet */
+#flow{position:relative;display:grid;gap:26px 0;margin-top:14px;padding:26px 20px;border:1px solid var(--line);border-radius:8px;
+ grid-template-columns:minmax(0,.9fr) 44px minmax(0,1fr) 44px minmax(0,1fr) 44px minmax(0,.9fr)}
+#wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
+.u{position:relative;z-index:1;background:var(--bg);border:2px dashed var(--off);border-radius:8px;overflow:hidden;transition:border-color .25s}
+.u header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px;padding:9px 14px;background:var(--panel);color:var(--mute);transition:background .25s,color .25s}
+.u header b{white-space:nowrap;font:600 20px/1.1 "IBM Plex Sans Condensed",sans-serif}.u header small{font-size:13px;white-space:nowrap}
+.u .bd{padding:10px 14px 12px}
+.u.on{border-style:solid;border-color:var(--k)}
+#cR,#cF{border-width:4px;border-radius:10px}.u.on header{background:var(--k);color:var(--bg)}
+.eq{font-size:14px;color:var(--mute);margin-bottom:6px}
+.sl{margin:4px 0 2px}.slh{display:flex;justify-content:space-between;gap:8px;font-size:14px}
+.slh output{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
+input[type=range]{width:100%;height:30px;margin:0;accent-color:var(--k,var(--c3))}
+.u:not(.on) input[type=range]{accent-color:var(--mute)}
+.fx{display:grid;gap:2px;margin-top:8px;padding-top:8px;border-top:1px solid var(--line);font-size:14px}
+.fx div{display:flex;justify-content:space-between;gap:8px}.fx span:last-child{font-variant-numeric:tabular-nums;white-space:nowrap}
+.u.on .fx b{color:var(--k)}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin:2px 0 6px}
+.chips span{min-width:30px;padding:2px 0;text-align:center;border:1px solid var(--line);border-radius:4px;font-size:13px;font-variant-numeric:tabular-nums;color:var(--mute)}
+.chips span.ok{color:var(--ink)}.chips span.bx{background:var(--k);border-color:var(--k);color:var(--bg);font-weight:600}
+.chips span.no{text-decoration:line-through;opacity:.55}
+#cP{--k:var(--ca);grid-column:1;grid-row:1;align-self:center}
+#cR{--k:var(--c2);grid-column:3;grid-row:1;align-self:center}
+#cF{--k:var(--c3);grid-column:5;grid-row:1;align-self:center}
+#cD{--k:var(--c1);grid-column:7;grid-row:1;align-self:center}
+#cT{--k:var(--c4);grid-column:3;grid-row:2}
+#cM{--k:var(--buy);grid-column:5;grid-row:2}
+#cE{--k:var(--co2);grid-column:7;grid-row:2}
+#res{grid-column:1;grid-row:2;align-self:center;font-size:14px;color:var(--mute)}
+@media(max-width:1120px){#flow{grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding:14px;gap:14px}
+ #wires{display:none}#cP,#cR,#cF,#cD,#cT,#cM,#cE,#res{grid-column:auto;grid-row:auto;align-self:stretch}#res{grid-column:1/3}}
+@media(max-width:600px){#flow{grid-template-columns:minmax(0,1fr)}#res{grid-column:1}}
+/* below */
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:32px;align-items:start}
+@media(max-width:1000px){.two{grid-template-columns:minmax(0,1fr)}}
+.bars{display:grid;gap:6px}.bars div{display:grid;grid-template-columns:10em minmax(0,1fr) 4.6em;gap:8px;align-items:center;font-size:15px}
+.bars i{display:block;height:13px;border-radius:2px}.bars span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.bars .tot{border-top:1px solid var(--line);padding-top:6px;font-weight:600}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left}
+th{font-weight:600;color:var(--mute);font-size:14px}th.n,td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.best td{background:color-mix(in srgb,var(--good) 14%,transparent);font-weight:600}
+tr.inf td{color:var(--mute)}
+.scroll{overflow-x:auto}
+.fig{position:relative;min-height:360px;margin-top:10px}.fig>svg{position:absolute;inset:0;width:100%;height:100%;font-family:"IBM Plex Sans",system-ui,sans-serif}
+.switch{margin:12px 0 0;padding:0;list-style:none}.switch li{padding:6px 0;border-bottom:1px solid var(--line)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;margin-top:8px}
+.legend span{white-space:nowrap}.legend i{display:inline-block;width:18px;height:3px;vertical-align:4px;margin-right:6px}
+@media(max-width:600px){table{font-size:13px}.big{white-space:normal}}
+@media(prefers-reduced-motion:reduce){.u,.u header{transition:none}}
+
+/* teaching text */
+.txt{max-width:1000px}
+.hero{max-width:1000px;padding-top:clamp(28px,5vw,64px)}
+.kicker{font-size:14px;color:var(--c3);font-weight:600;margin-bottom:8px}
+.hero h1{font-size:clamp(32px,4.4vw,50px)}
+.lead{font-size:clamp(17px,1.6vw,19px);line-height:1.55;max-width:66ch}
+.cta{display:inline-block;margin-top:6px;padding:10px 16px;border-radius:6px;background:var(--c3);color:#fff;text-decoration:none;font-weight:600}
+.toc{border-block:1px solid var(--line);background:var(--bg)}
+.toc .scroll{display:flex;gap:4px;max-width:1480px;margin:0 auto;padding:6px max(3vw,14px)}
+.toc a{flex:none;padding:8px 12px;border-radius:6px;color:var(--ink);text-decoration:none;font-size:15px;white-space:nowrap}
+.toc a:hover{background:var(--panel)}
+@media(min-width:900px){.toc{position:sticky;top:0;z-index:5}}
+html{scroll-padding-top:72px;scroll-behavior:smooth}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+.txt h2,#interaktivne{font-size:clamp(26px,3vw,34px);margin:0 0 14px;padding-top:6px}
+h3{font:600 20px/1.25 "IBM Plex Sans",sans-serif;margin:26px 0 8px}
+.h2like{font-size:22px;margin-top:0}
+h4{font:600 17px/1.3 "IBM Plex Sans",sans-serif;margin:0 0 8px}
+.txt p,.txt li{font-size:17px;line-height:1.65}
+.txt ul,.txt ol{padding-left:1.3em;margin:0 0 12px}.txt li{margin:4px 0}
+.m{font-family:"STIX Two Text","Cambria Math",Georgia,serif;font-size:1.08em;white-space:nowrap}
+.m i{font-style:italic}td.m{white-space:normal}
+.eqn{display:flex;justify-content:space-between;align-items:center;gap:16px;margin:6px 0 10px;padding:10px 16px;background:var(--panel);border-radius:6px;overflow-x:auto}
+.eqn .m{font-size:19px}.eqn .en{color:var(--mute);font-size:15px;white-space:nowrap}
+.box{background:var(--panel);border-radius:8px;padding:16px 20px;margin:14px 0}
+.box p:last-child,.box ul:last-child{margin-bottom:0}
+.note{border-left:4px solid var(--c3);padding:4px 0 4px 14px;color:var(--ink)}
+code{font:14.5px/1.5 "IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+p code,li code,td code{background:var(--panel);padding:1px 5px;border-radius:4px}
+.code{position:relative;margin:8px 0 16px;border:1px solid var(--line);border-radius:8px;background:light-dark(#f7f9fb,#0a141b)}
+.code .lang{display:block;padding:7px 14px;font-size:13px;color:var(--mute);border-bottom:1px solid var(--line)}
+.code pre{margin:0;padding:12px 14px;overflow-x:auto}.code pre code{background:none;padding:0;overflow-wrap:normal;white-space:pre}
+.copy{position:absolute;top:3px;right:6px;min-height:30px;padding:3px 10px;font-size:13px}
+.tc{color:light-dark(#6b7c88,#7f919d);font-style:italic}.ts{color:light-dark(#0f7a3d,#7fd69a)}
+.tn{color:light-dark(#b4440e,#ffab76)}.tk{color:light-dark(#6c2fb3,#c59bff);font-weight:600}.tb{color:light-dark(#2563c9,#79a8f5)}
+details{margin:8px 0 14px}summary{cursor:pointer;font-weight:600;padding:8px 0;min-height:40px}
+details.full>summary{color:var(--c3)}
+.ex{border:1px solid var(--line);border-radius:8px;padding:6px 20px 8px;margin:14px 0}.ex h3{margin-top:12px}
+.ex details summary{color:var(--good)}
+table.data{margin:8px 0 16px}table.data td,table.data th{font-size:15px}
+.sfig{margin:14px 0 18px}.sfig svg{width:100%;height:auto;max-height:300px;display:block;font-family:"IBM Plex Sans",sans-serif}
+.sfig figcaption{font-size:14px;color:var(--mute);margin-top:6px}
+.sline{stroke:var(--ink);stroke-width:2}.sfill{fill:var(--ink)}
+.sbox{fill:var(--bg);stroke:var(--ink);stroke-width:2}.sbox.sp{stroke-width:4}
+.st{font-size:22px;font-weight:700;fill:var(--ink);text-anchor:middle}.slab{font-size:15px;fill:var(--mute)}
+.refs li{font-size:15px}
+.txt a{color:var(--c3)}
+.ia{border-top:0}
+
+</style>
+</head>
+<body>
+<header class="hero band">
+  <p class="kicker">Výučbový materiál · Optimalizácia obrábania · GAMSPy</p>
+  <h1>Viacprechodové sústruženie: počet prechodov a rezné podmienky ako úloha MINLP v GAMSPy</h1>
+  <p class="lead">Koľko hrubovacích prechodov urobiť a akou reznou rýchlosťou, posuvom a hĺbkou rezu, aby bol kus čo najlacnejší a zároveň sa neprekročila sila, výkon, teplota ani drsnosť povrchu? Materiál vedie od technologického zadania cez matematický model MINLP až po riešenie v GAMSPy, analýzu citlivosti, emisie CO₂ a interaktívny model, v ktorom si všetko vyskúšate sami.</p>
+  <p class="mute">Formulácia v duchu klasickej úlohy Shin &amp; Joo (1992) a Chen &amp; Tsai (1996), zjednodušená pre výučbu; údaje sú ilustračné. Rozšírenie o spotrebu energie a CO₂ podľa novších prác o udržateľnom obrábaní. Všetky čísla v texte boli overené výpočtom v GAMSPy (riešiče DICOPT a SBB), prepočtom pre každý počet prechodov a nezávislým presným riešičom v JavaScripte.</p>
+  <p><a class="cta" href="#interaktivne">Rovno na interaktívny model ↓</a></p>
+</header>
+
+<nav class="toc"><div class="scroll">
+  <a href="#ciele">1 Ciele</a><a href="#uloha">2 Úloha</a><a href="#teoria">3 Teória MINLP</a><a href="#model">4 Model</a>
+  <a href="#riesice">5 Riešiče</a><a href="#gamspy">6 GAMSPy</a><a href="#analyza">7 Citlivosť</a>
+  <a href="#interaktivne">8 Interaktívny model</a><a href="#cvicenia">9 Cvičenia</a><a href="#zhrnutie">10 Zhrnutie</a>
+</div></nav>
+
+<main class="doc">
+<section class="band txt" id="ciele">
+  <h2>1 Ciele kapitoly</h2>
+  <p>Po preštudovaní tohto materiálu by ste mali vedieť:</p>
+  <ul>
+    <li>sformulovať voľbu <b>počtu prechodov a rezných podmienok</b> pri sústružení ako úlohu MINLP s jednou <b>celočíselnou</b> a šiestimi <b>spojitými</b> premennými,</li>
+    <li>zapísať technologické obmedzenia (rezná sila, výkon vretena, teplota rezania, drsnosť povrchu) a <b>Taylorov vzťah</b> trvanlivosti nástroja do modelu,</li>
+    <li>zostaviť <b>náklady na kus</b> zo strojného času, vedľajších časov a nákladov na nástroj a vysvetliť <b>ekonomickú trvanlivosť nástroja</b>,</li>
+    <li>popísať, ako pracujú MINLP riešiče (DICOPT, SBB), a ukázať na konkrétnom prípade, <b>kedy riešič vráti zlé riešenie</b> a ako to odhaliť,</li>
+    <li>zapísať a vyriešiť model v <b>GAMSPy</b>, robiť <b>analýzu citlivosti</b> a pridať do modelu <b>spotrebu energie a emisie CO₂</b>.</li>
+  </ul>
+</section>
+
+<section class="band txt" id="uloha">
+  <h2>2 Zadanie úlohy</h2>
+  <p>Valcovú tyč s priemerom <i>D</i> = 50 mm treba na dĺžke <i>L</i> = 300 mm osústružiť o <b>prídavok <i>d</i><sub>t</sub> = 6 mm</b> na polomer. Taký prídavok sa nedá odobrať jedným rezom: hĺbku rezu obmedzuje rezná sila, výkon stroja a teplota rezania, a posledný prechod musí navyše zaručiť požadovanú drsnosť povrchu. Technológ preto plánuje:</p>
+  <ul>
+    <li><b>n hrubovacích prechodov</b> s rovnakou hĺbkou rezu <i>d</i><sub>r</sub>, reznou rýchlosťou <i>V</i><sub>r</sub> a posuvom <i>f</i><sub>r</sub>,</li>
+    <li><b>jeden dokončovací prechod</b> s hĺbkou <i>d</i><sub>s</sub>, rýchlosťou <i>V</i><sub>s</sub> a posuvom <i>f</i><sub>s</sub>.</li>
+  </ul>
+  <p>Otázka znie: <b>koľko hrubovacích prechodov urobiť a s akými reznými podmienkami, aby boli náklady na jeden kus čo najnižšie?</b></p>
+
+  <figure class="sfig">
+    <svg viewBox="0 0 760 245" role="img" aria-label="Prierez prídavku: n hrubovacích prechodov s hĺbkou dr a jeden dokončovací prechod s hĺbkou ds">
+      <defs><marker id="sa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="sfill"/></marker></defs>
+      <rect x="40" y="150" width="680" height="50" rx="4" class="sbox"/>
+      <text x="380" y="181" class="st" style="font-size:17px;font-weight:600">hotový diel (Ø D − 2 d<tspan baseline-shift="sub" font-size="12">t</tspan>)</text>
+      <rect x="40" y="40" width="160" height="104" rx="4" class="sbox sp"/><text x="120" y="98" class="st">1</text>
+      <rect x="208" y="40" width="160" height="104" rx="4" class="sbox sp"/><text x="288" y="98" class="st">2</text>
+      <text x="400" y="98" class="st">…</text>
+      <rect x="432" y="40" width="160" height="104" rx="4" class="sbox sp"/><text x="512" y="98" class="st">n</text>
+      <rect x="600" y="40" width="120" height="104" rx="4" class="sbox sp" style="stroke-dasharray:6 4"/><text x="660" y="98" class="st">F</text>
+      <g class="sline" fill="none"><path d="M40 22 H720" marker-start="url(#sa)" marker-end="url(#sa)"/><path d="M40 214 H200" marker-start="url(#sa)" marker-end="url(#sa)"/><path d="M600 214 H720" marker-start="url(#sa)" marker-end="url(#sa)"/></g>
+      <text x="380" y="16" class="slab" text-anchor="middle">prídavok d<tspan baseline-shift="sub" font-size="11">t</tspan></text>
+      <text x="120" y="238" class="slab" text-anchor="middle">d<tspan baseline-shift="sub" font-size="11">r</tspan></text>
+      <text x="660" y="238" class="slab" text-anchor="middle">d<tspan baseline-shift="sub" font-size="11">s</tspan></text>
+    </svg>
+    <figcaption>Prídavok d<sub>t</sub> sa odoberá n hrubovacími prechodmi (hrubý rámik, rovnaká hĺbka d<sub>r</sub>) a jedným dokončovacím prechodom F s hĺbkou d<sub>s</sub>. Platí n · d<sub>r</sub> + d<sub>s</sub> = d<sub>t</sub>. Každý prechod ide po celej dĺžke L.</figcaption>
+  </figure>
+
+  <h3>Vstupné údaje</h3>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>Veličina</th><th>Značka</th><th class="n">Hodnota</th><th>Jednotka</th></tr></thead>
+    <tbody>
+      <tr><td>priemer a dĺžka obrobku</td><td><i>D</i>, <i>L</i></td><td class="n">50, 300</td><td>mm</td></tr>
+      <tr><td>celkový prídavok (na polomer)</td><td><i>d</i><sub>t</sub></td><td class="n">6</td><td>mm</td></tr>
+      <tr><td>sadzba stroja a obsluhy</td><td><i>k</i><sub>0</sub></td><td class="n">0.5</td><td>$/min</td></tr>
+      <tr><td>cena jedného britu</td><td><i>k</i><sub>t</sub></td><td class="n">2.5</td><td>$</td></tr>
+      <tr><td>čas výmeny nástroja</td><td><i>t</i><sub>e</sub></td><td class="n">1.5</td><td>min</td></tr>
+      <tr><td>čas upnutia a prípravy (na kus)</td><td><i>t</i><sub>c</sub></td><td class="n">0.75</td><td>min</td></tr>
+      <tr><td>vedľajší čas na jeden prechod (nájazd, odjazd)</td><td><i>h</i><sub>1</sub><i>L</i> + <i>h</i><sub>2</sub></td><td class="n">7·10⁻⁴ · 300 + 0.3 = 0.51</td><td>min</td></tr>
+    </tbody></table></div>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>Vzťah</th><th>Tvar</th><th>Konštanty</th><th>Limit</th></tr></thead>
+    <tbody>
+      <tr><td>trvanlivosť nástroja (Taylor)</td><td class="m"><i>T</i> = <i>C</i><sub>0</sub> / (<i>V</i><sup>p</sup> <i>f</i><sup>q</sup> <i>d</i><sup>r</sup>)</td><td><i>C</i><sub>0</sub> = 6·10¹¹, p = 5, q = 1.75, r = 0.75</td><td>–</td></tr>
+      <tr><td>rezná sila [kgf]</td><td class="m"><i>F</i> = <i>k</i><sub>f</sub> <i>f</i><sup>μ</sup> <i>d</i><sup>ν</sup></td><td><i>k</i><sub>f</sub> = 108, μ = 0.75, ν = 0.95</td><td>200 kgf</td></tr>
+      <tr><td>rezný výkon [kW]</td><td class="m"><i>P</i> = <i>F V</i> / (6120 η)</td><td>η = 0.85</td><td>5 kW</td></tr>
+      <tr><td>teplota rezania [°C]</td><td class="m"><i>Q</i> = <i>k</i><sub>q</sub> <i>V</i><sup>τ</sup> <i>f</i><sup>φ</sup> <i>d</i><sup>δ</sup></td><td><i>k</i><sub>q</sub> = 132, τ = 0.4, φ = 0.2, δ = 0.105</td><td>1000 °C</td></tr>
+      <tr><td>drsnosť dokončeného povrchu [µm]</td><td class="m"><i>Ra</i> ≈ 1000 <i>f</i><sub>s</sub><sup>2</sup> / (8 <i>r</i><sub>ε</sub>)</td><td>polomer špičky <i>r</i><sub>ε</sub> = 1.2 mm</td><td>10 µm</td></tr>
+    </tbody></table></div>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>Premenná</th><th class="n">Dolná hranica</th><th class="n">Horná hranica</th><th>Jednotka</th></tr></thead>
+    <tbody>
+      <tr><td>rezná rýchlosť <i>V</i><sub>r</sub>, <i>V</i><sub>s</sub></td><td class="n">50</td><td class="n">500</td><td>m/min</td></tr>
+      <tr><td>posuv <i>f</i><sub>r</sub>, <i>f</i><sub>s</sub></td><td class="n">0.1</td><td class="n">0.9</td><td>mm/ot</td></tr>
+      <tr><td>hĺbka hrubovacieho rezu <i>d</i><sub>r</sub></td><td class="n">1.0</td><td class="n">3.0</td><td>mm</td></tr>
+      <tr><td>hĺbka dokončovacieho rezu <i>d</i><sub>s</sub></td><td class="n">0.5</td><td class="n">2.0</td><td>mm</td></tr>
+      <tr><td>počet hrubovacích prechodov <i>n</i></td><td class="n">1</td><td class="n">10</td><td>celé číslo</td></tr>
+    </tbody></table></div>
+  <p class="note">Mocninové vzťahy sú empirické: exponenty sa určujú z rezných skúšok pre danú kombináciu materiálu a nástroja. Najdôležitejší je exponent rýchlosti v Taylorovom vzťahu, p = 5: zvýšenie reznej rýchlosti o 15 % skráti trvanlivosť nástroja približne na polovicu (1.15⁵ ≈ 2.0). Preto sa nedá „len zrýchliť“ a optimum hľadá rovnováhu medzi strojným časom a opotrebením nástroja.</p>
+  <p>Hrubovacích prechodov môže byť len celý počet, rezné parametre sa menia spojite a všetky vzťahy sú nelineárne. To je typická úloha <b>MINLP</b>.</p>
+</section>
+
+<section class="band txt" id="teoria">
+  <h2>3 Teória: prečo je to úloha MINLP</h2>
+  <p>Optimalizačné úlohy sa delia podľa toho, aké premenné obsahujú a aké funkcie v nich vystupujú:</p>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>Typ</th><th>Premenné</th><th>Funkcie</th><th>Typický riešič</th></tr></thead>
+    <tbody>
+      <tr><td><b>LP</b></td><td>spojité</td><td>lineárne</td><td>CPLEX, HiGHS</td></tr>
+      <tr><td><b>MILP</b></td><td>spojité + celočíselné</td><td>lineárne</td><td>CPLEX, HiGHS, Gurobi</td></tr>
+      <tr><td><b>NLP</b></td><td>spojité</td><td>nelineárne</td><td>CONOPT, IPOPT</td></tr>
+      <tr><td><b>MINLP</b></td><td>spojité + celočíselné</td><td>nelineárne</td><td>DICOPT, SBB, BARON, SCIP</td></tr>
+    </tbody></table></div>
+  <p>Naša úloha obsahuje oba druhy rozhodnutí:</p>
+  <ul>
+    <li><b>diskrétne</b>: počet hrubovacích prechodov <i>n</i> ∈ {1, 2, …, 10}, celočíselná premenná,</li>
+    <li><b>spojité</b>: <i>V</i><sub>r</sub>, <i>f</i><sub>r</sub>, <i>d</i><sub>r</sub>, <i>V</i><sub>s</sub>, <i>f</i><sub>s</sub>, <i>d</i><sub>s</sub>.</li>
+  </ul>
+  <p>Trvanlivosť, sila, výkon a teplota sú mocninové funkcie, a <i>n</i> sa navyše násobí spojitou premennou v bilancii prídavku <span class="m"><i>n</i> · <i>d</i><sub>r</sub> + <i>d</i><sub>s</sub> = <i>d</i><sub>t</sub></span>. Výsledkom je <b>MINLP</b>: Mixed-Integer NonLinear Programming.</p>
+
+  <h3>Celočíselná premenná ako počet</h3>
+  <p>V úlohách syntézy procesov býva diskrétne rozhodnutie binárne (postaviť / nepostaviť). Tu je <i>n</i> <b>počet</b>: koľkokrát sa zopakuje rovnaký hrubovací prechod. Premenná <i>n</i> vystupuje na troch miestach:</p>
+  <ol>
+    <li>v <b>bilancii prídavku</b> (1): viac prechodov znamená plytšie rezy,</li>
+    <li>v <b>strojnom čase</b>: každý prechod ide po celej dĺžke <i>L</i>, takže hrubovací čas je <span class="m"><i>n</i> · <i>t</i><sub>r</sub></span> bez ohľadu na hĺbku rezu,</li>
+    <li>vo <b>vedľajších časoch</b>: každý prechod pridá nájazd a odjazd <span class="m"><i>h</i><sub>1</sub><i>L</i> + <i>h</i><sub>2</sub></span>.</li>
+  </ol>
+  <div class="box">
+    <h4>„Fixný“ a variabilný náklad prechodu</h4>
+    <p>Vedľajší čas jedného prechodu (0.51 min, teda 0.255 $) sa zaplatí za každý prechod, bez ohľadu na to, aký hlboký je rez. Funguje ako <b>fixný náklad</b> v úlohách výberu procesov: násobí sa celočíselnou premennou. Strojný čas a opotrebenie nástroja sú <b>variabilné</b>: závisia od <i>V</i>, <i>f</i> a <i>d</i>.</p>
+    <p>Preto sa každý ďalší prechod musí „zaplatiť“ úsporou inde: plytší rez dovolí vyššiu rýchlosť alebo posuv bez prekročenia sily, výkonu a teploty. Či sa to oplatí, rozhodne optimalizácia. Rovnaký princíp poznáte z plánovania výroby: každé upnutie, nájazd alebo výmena nástroja je fixný čas, ktorý sa oplatí len vtedy, ak ušetrí viac strojného času.</p>
+  </div>
+  <div class="box">
+    <h4>Ekonomická trvanlivosť nástroja</h4>
+    <p>Ak rýchlosť <i>V</i> nenarazí na žiadne obmedzenie, náklady jedného prechodu majú tvar <span class="m"><i>A</i>/<i>V</i> + <i>B</i> <i>V</i><sup>p−1</sup></span>: prvý člen je strojný čas (klesá s rýchlosťou), druhý opotrebenie nástroja (rastie). Ich minimum dáva klasický výsledok ekonómie obrábania (Gilbert):</p>
+    <div class="eqn"><span class="m"><i>T</i>* = (p − 1) · (<i>t</i><sub>e</sub> + <i>k</i><sub>t</sub> / <i>k</i><sub>0</sub>) = 4 · (1.5 + 2.5 / 0.5) = 26 min</span><span class="en">(E)</span></div>
+    <p>V našom optime vyjde trvanlivosť nástroja pri hrubovaní aj dokončovaní presne 26.0 min. Je to dobrá kontrola výsledku a zároveň znak, že rýchlosti nie sú obmedzené výkonom ani teplotou: optimálne <i>V</i> leží vo vnútri prípustnej oblasti.</p>
+  </div>
+  <p class="note"><b>Zásada modelovania:</b> celočíselné premenné majú v modeli vystupovať <b>lineárne</b>. Súčin <span class="m"><i>n</i> · <i>d</i><sub>r</sub></span> túto zásadu porušuje. Model ho síce zvládne, ale riešič má ťažšiu prácu a relaxácia (<i>n</i> spojité) je nekonvexná. V cvičení 5 ukážeme presnú lineárnu preformuláciu pomocou binárnych premenných.</p>
+</section>
+
+<section class="band txt" id="model">
+  <h2>4 Matematický model krok za krokom</h2>
+  <h3>4.1 Premenné</h3>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>Premenná</th><th>Význam</th><th>Typ</th></tr></thead>
+    <tbody>
+      <tr><td><i>n</i></td><td>počet hrubovacích prechodov</td><td>celočíselná, 1 až 10</td></tr>
+      <tr><td><i>V</i><sub>r</sub>, <i>V</i><sub>s</sub></td><td>rezná rýchlosť pri hrubovaní a dokončovaní [m/min]</td><td>spojitá</td></tr>
+      <tr><td><i>f</i><sub>r</sub>, <i>f</i><sub>s</sub></td><td>posuv [mm/ot]</td><td>spojitá</td></tr>
+      <tr><td><i>d</i><sub>r</sub>, <i>d</i><sub>s</sub></td><td>hĺbka rezu [mm]</td><td>spojitá</td></tr>
+    </tbody></table></div>
+  <p>Pomocné výrazy (nie sú to premenné, len skratky v zápise) pre prechod s parametrami <i>V</i>, <i>f</i>, <i>d</i>:</p>
+  <div class="eqn"><span class="m"><i>t</i> = π <i>D L</i> / (1000 <i>V f</i>) &emsp; [min], &emsp; <i>T</i> = <i>C</i><sub>0</sub> / (<i>V</i><sup>p</sup> <i>f</i><sup>q</sup> <i>d</i><sup>r</sup>) &emsp; [min]</span><span class="en">(0)</span></div>
+
+  <h3>4.2 Ohraničenia</h3>
+  <p><b>(1) Bilancia prídavku</b>: celý prídavok sa musí odobrať.</p>
+  <div class="eqn"><span class="m"><i>n</i> · <i>d</i><sub>r</sub> + <i>d</i><sub>s</sub> = <i>d</i><sub>t</sub></span><span class="en">(1)</span></div>
+  <p><b>(2) až (4) Technologické limity</b> pre hrubovanie (index r) aj dokončovanie (index s):</p>
+  <div class="eqn"><span class="m"><i>k</i><sub>f</sub> <i>f</i><sup>μ</sup> <i>d</i><sup>ν</sup> ≤ <i>F</i><sub>max</sub></span><span class="en">(2) sila</span></div>
+  <div class="eqn"><span class="m"><i>k</i><sub>f</sub> <i>f</i><sup>μ</sup> <i>d</i><sup>ν</sup> <i>V</i> / (6120 η) ≤ <i>P</i><sub>max</sub></span><span class="en">(3) výkon</span></div>
+  <div class="eqn"><span class="m"><i>k</i><sub>q</sub> <i>V</i><sup>τ</sup> <i>f</i><sup>φ</sup> <i>d</i><sup>δ</sup> ≤ <i>Q</i><sub>max</sub></span><span class="en">(4) teplota</span></div>
+  <p><b>(5) Drsnosť</b> dokončeného povrchu:</p>
+  <div class="eqn"><span class="m">1000 <i>f</i><sub>s</sub><sup>2</sup> / (8 <i>r</i><sub>ε</sub>) ≤ <i>Ra</i><sub>max</sub></span><span class="en">(5)</span></div>
+  <p><b>(6) Technologické väzby</b> medzi hrubovaním a dokončovaním (dokončuje sa rýchlejšie, s menším posuvom a plytšie):</p>
+  <div class="eqn"><span class="m"><i>V</i><sub>s</sub> ≥ <i>V</i><sub>r</sub>, &emsp; <i>f</i><sub>r</sub> ≥ 2.5 <i>f</i><sub>s</sub>, &emsp; <i>d</i><sub>r</sub> ≥ <i>d</i><sub>s</sub></span><span class="en">(6)</span></div>
+  <p><b>(7) Hranice premenných</b> podľa tabuľky v kapitole 2 a <span class="m"><i>n</i> ∈ {1, …, 10}</span>.</p>
+
+  <h3>4.3 Účelová funkcia</h3>
+  <p>Náklady na kus v $ majú tri zložky:</p>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>Zložka</th><th>Výraz</th></tr></thead>
+    <tbody>
+      <tr><td>strojný čas</td><td class="m"><i>k</i><sub>0</sub> (<i>n t</i><sub>r</sub> + <i>t</i><sub>s</sub>)</td></tr>
+      <tr><td>vedľajšie časy (upnutie, nájazd a odjazd každého prechodu)</td><td class="m"><i>k</i><sub>0</sub> [<i>t</i><sub>c</sub> + (<i>h</i><sub>1</sub><i>L</i> + <i>h</i><sub>2</sub>)(<i>n</i> + 1)]</td></tr>
+      <tr><td>nástroj: výmena a cena britu, úmerne spotrebovanej trvanlivosti</td><td class="m">(<i>k</i><sub>0</sub><i>t</i><sub>e</sub> + <i>k</i><sub>t</sub>) (<i>n t</i><sub>r</sub>/<i>T</i><sub>r</sub> + <i>t</i><sub>s</sub>/<i>T</i><sub>s</sub>)</td></tr>
+    </tbody></table></div>
+  <div class="eqn"><span class="m">min <i>UC</i> = <i>k</i><sub>0</sub>(<i>n t</i><sub>r</sub> + <i>t</i><sub>s</sub>) + <i>k</i><sub>0</sub>[<i>t</i><sub>c</sub> + (<i>h</i><sub>1</sub><i>L</i> + <i>h</i><sub>2</sub>)(<i>n</i> + 1)] + (<i>k</i><sub>0</sub><i>t</i><sub>e</sub> + <i>k</i><sub>t</sub>)(<i>n t</i><sub>r</sub>/<i>T</i><sub>r</sub> + <i>t</i><sub>s</sub>/<i>T</i><sub>s</sub>)</span><span class="en">(8)</span></div>
+  <p>Podiel <span class="m"><i>t</i>/<i>T</i></span> je časť trvanlivosti britu, ktorú prechod spotrebuje. Ak prechod trvá 1 min a brit vydrží 26 min, kus „zaplatí“ 1/26 britu a 1/26 výmeny.</p>
+  <h3>4.4 Rozšírenie: energia a CO₂</h3>
+  <p>Stroj počas rezania odoberá základný príkon <i>P</i><sub>0</sub> = 2 kW (vreteno, čerpadlá, riadenie) a k nemu rezný výkon <i>P</i>. Energia a emisie na kus:</p>
+  <div class="eqn"><span class="m"><i>E</i> = [(<i>P</i><sub>0</sub> + <i>P</i><sub>r</sub>) <i>n t</i><sub>r</sub> + (<i>P</i><sub>0</sub> + <i>P</i><sub>s</sub>) <i>t</i><sub>s</sub>] / 60  [kWh], &emsp; CO₂ = <i>CEF</i> · <i>E</i>  [kg]</span><span class="en">(9)</span></div>
+  <p>s emisným faktorom elektriny <i>CEF</i> = 0.4 kg/kWh (ilustračná hodnota). V kapitole 7 pridáme do účelovej funkcie člen <span class="m"><i>w</i> · CO₂</span>, kde <i>w</i> [$/kg] je cena (váha) emisií.</p>
+  <p>Model (1)–(8) má 1 celočíselnú a 6 spojitých premenných a 11 ohraničení, z toho 8 nelineárnych (vrátane súčinu <i>n</i> · <i>d</i><sub>r</sub>). Je malý, ale obsahuje všetky typické prvky optimalizácie obrábania.</p>
+</section>
+
+<section class="band txt" id="riesice">
+  <h2>5 Ako MINLP riešič hľadá riešenie</h2>
+  <p>Najjednoduchšie by bolo vyskúšať každé <i>n</i> = 1 … 10, pre každé vyriešiť NLP a vybrať najlepšie. Pri jednej celočíselnej premennej s desiatimi hodnotami to ide. Pri plánovaní celého výrobného postupu s desiatkami operácií by kombinácií bolo priveľa. MINLP riešiče preto prehľadávajú inteligentne.</p>
+
+  <h3>5.1 DICOPT: metóda vonkajšej aproximácie (Outer Approximation)</h3>
+  <ol>
+    <li><b>Relaxácia:</b> vyrieši sa NLP, v ktorom môže byť <i>n</i> ľubovoľné reálne číslo. Pri minimalizácii dáva odhad dolnej hranice nákladov (ak je úloha konvexná).</li>
+    <li><b>MILP master:</b> nelineárne funkcie sa nahradia lineárnymi dotyčnicami v doteraz nájdených bodoch. Vyrieši sa MILP, ktoré navrhne nové <i>n</i>.</li>
+    <li><b>NLP podúloha:</b> pri pevnom <i>n</i> z mastera sa vyrieši NLP. Dá skutočne realizovateľné riešenie, teda hornú hranicu.</li>
+    <li>Kroky 2 a 3 sa opakujú; každé NLP pridá do mastera nové dotyčnice.</li>
+  </ol>
+  <p>Skutočný záznam DICOPT pre náš model (výstup GAMSPy s <code>output=sys.stdout</code>):</p>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>Krok</th><th class="n">Iterácia</th><th class="n">Hodnota [$]</th><th>Čo sa stalo</th></tr></thead>
+    <tbody>
+      <tr><td>NLP</td><td class="n">1</td><td class="n">2.229</td><td>relaxácia (<i>n</i> spojité), dolný odhad</td></tr>
+      <tr><td>MIP</td><td class="n">1</td><td class="n">2.322</td><td>master navrhne <i>n</i> = 2</td></tr>
+      <tr class="best"><td>NLP</td><td class="n">2</td><td class="n">2.320</td><td><i>n</i> = 2, prvé realizovateľné riešenie</td></tr>
+      <tr><td>MIP</td><td class="n">2</td><td class="n">2.840</td><td>master navrhne <i>n</i> = 3</td></tr>
+      <tr><td>NLP</td><td class="n">3</td><td class="n">2.753</td><td><i>n</i> = 3, zhoršenie, DICOPT končí</td></tr>
+    </tbody></table></div>
+  <p>DICOPT vyriešil 3 NLP úlohy a vrátil <b><i>n</i> = 2 s nákladmi 2.3204 $/kus</b>. Všimnite si riadok MIP 2: master tvrdí, že žiadne iné <i>n</i> nedá menej ako 2.840 $, ale NLP pre <i>n</i> = 3 hneď nato nájde 2.753 $. V konvexnej úlohe by sa to stať nemohlo, lebo dotyčnice konvexnej funkcie ju nikdy neprevyšujú. Je to prvý signál, že <b>úloha je nekonvexná</b>.</p>
+
+  <h3>5.2 SBB: vetvenie a ohraničovanie (Branch and Bound)</h3>
+  <p>SBB rieši relaxované NLP a potom „vetví“ na premennej <i>n</i>: ak relaxácia dá napríklad <i>n</i> = 2.4, vzniknú dve podúlohy s <i>n</i> ≤ 2 a <i>n</i> ≥ 3. Vetvy, ktorých dolný odhad je horší ako najlepšie doteraz nájdené riešenie, sa zahodia. SBB je súčasťou základnej inštalácie GAMSPy; skripty ho použijú, ak DICOPT nie je nainštalovaný. V základnom prípade dáva rovnaký výsledok.</p>
+
+  <h3>5.3 Kontrola: všetky počty prechodov</h3>
+  <p>Pre každé pevné <i>n</i> sme vyriešili NLP z troch rôznych štartovacích bodov a výsledky overili nezávislým presným riešičom (kapitola 8):</p>
+  <div class="scroll"><table class="data">
+    <thead><tr><th class="n"><i>n</i></th><th class="n">Čas rezania [min]</th><th class="n">Strojný čas [$]</th><th class="n">Vedľajšie časy [$]</th><th class="n">Nástroj [$]</th><th class="n">Náklady na kus [$]</th></tr></thead>
+    <tbody>
+      <tr><td class="n">1</td><td colspan="5">neprípustné: 6 mm sa nedá odobrať ani pri <i>d</i><sub>r</sub> = 3 a <i>d</i><sub>s</sub> = 2</td></tr>
+      <tr class="best"><td class="n">2</td><td class="n">1.889</td><td class="n">0.9443</td><td class="n">1.1400</td><td class="n">0.2361</td><td class="n">2.3204</td></tr>
+      <tr><td class="n">3</td><td class="n">2.172</td><td class="n">1.0861</td><td class="n">1.3950</td><td class="n">0.2715</td><td class="n">2.7526</td></tr>
+      <tr><td class="n">4</td><td class="n">2.561</td><td class="n">1.2804</td><td class="n">1.6500</td><td class="n">0.3201</td><td class="n">3.2505</td></tr>
+      <tr><td class="n">5</td><td class="n">2.935</td><td class="n">1.4674</td><td class="n">1.9050</td><td class="n">0.3669</td><td class="n">3.7393</td></tr>
+      <tr><td class="n">6–10</td><td colspan="5">neprípustné: hĺbka hrubovacieho rezu by bola pod 1 mm, alebo pod hĺbkou dokončovania</td></tr>
+    </tbody></table></div>
+  <p>Každý ďalší prechod pridá 0.255 $ vedľajších časov a navyše predĺži strojný čas, lebo ide po celej dĺžke obrobku. V základnom prípade je preto najlepší <b>najmenší prípustný počet prechodov</b>. V kapitole 7 uvidíme, že s cenou emisií to už neplatí.</p>
+
+  <h3>5.4 Kedy riešiču netreba veriť</h3>
+  <p>Pri cene emisií <i>w</i> = 600 $/kg (účelová funkcia <span class="m"><i>UC</i> + <i>w</i> · CO₂</span>, kapitola 7) sme porovnali obe kritériá zastavenia DICOPT:</p>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>Krok</th><th class="n"><code>stop = 2</code> (predvolené)</th><th class="n"><code>stop = 1</code> (prísnejšie)</th></tr></thead>
+    <tbody>
+      <tr><td>NLP 1 (relaxácia)</td><td class="n">39.581</td><td class="n">39.331</td></tr>
+      <tr><td>MIP 1</td><td class="n">39.620 → <i>n</i> = 2</td><td class="n">39.793 → <i>n</i> = 3</td></tr>
+      <tr><td>NLP 2</td><td class="n"><b>39.616</b> (<i>n</i> = 2)</td><td class="n">40.048 (<i>n</i> = 3)</td></tr>
+      <tr><td>MIP 2</td><td class="n">40.561</td><td class="n">41.849, koniec („crossover“)</td></tr>
+      <tr><td>NLP 3</td><td class="n">40.048 (<i>n</i> = 3), koniec</td><td class="n">–</td></tr>
+      <tr><td>Výsledok</td><td class="n"><b><i>n</i> = 2, 39.616</b></td><td class="n"><i>n</i> = 3, 40.048</td></tr>
+    </tbody></table></div>
+  <p>Prísnejšie kritérium tu dopadlo <b>horšie</b>. Relaxované NLP skončilo v inom lokálnom bode (39.331 namiesto 39.581), master preto navrhol <i>n</i> = 3 a po prvej NLP podúlohe vyhlásil, že nič lepšie ako 41.849 neexistuje. DICOPT sa zastavil a <i>n</i> = 2 s hodnotou 39.616 vôbec nevyskúšal. Dotyčnice nekonvexných funkcií „odrezali“ lepšie riešenie. Úplný prepočet všetkých <i>n</i> to odhalí okamžite.</p>
+  <div class="box">
+    <h4>Ako to v praxi riešiť</h4>
+    <ul>
+      <li><b>Prepočítať všetky hodnoty celočíselnej premennej</b>, ak ich je málo (tu 10 NLP), a každé NLP spustiť z viacerých štartovacích bodov. Funkcia <code>enumerate_all</code> v kapitole 7 robí presne toto.</li>
+      <li><b>Logaritmická transformácia:</b> po substitúcii <span class="m"><i>x</i> = ln <i>V</i>, <i>y</i> = ln <i>f</i>, <i>z</i> = ln <i>d</i></span> sa obmedzenia (2)–(5) zmenia na <b>lineárne</b> nerovnosti a náklady pri pevnom <i>n</i> na konvexnú funkciu (geometrické programovanie). Nekonvexná ostane len bilancia (1). Interaktívny model v kapitole 8 túto vlastnosť využíva a počíta globálne optimum.</li>
+      <li><b>Linearizácia súčinu</b> <span class="m"><i>n</i> · <i>d</i><sub>r</sub></span> pomocou binárnych premenných (cvičenie 5).</li>
+      <li><b>Globálny riešič</b> (BARON, SCIP, ANTIGONE): zaručuje globálne optimum aj pri nekonvexných úlohách, je však pomalší a vyžaduje licenciu.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="band txt" id="gamspy">
+  <h2>6 Riešenie v GAMSPy</h2>
+  <p><b>GAMSPy</b> je knižnica pre Python, ktorá sprístupňuje modelovací systém GAMS a jeho riešiče. Model sa zapisuje v Pythone, ale stavebné prvky (množiny, parametre, premenné, rovnice, model) zodpovedajú tým v GAMS. Výhodou je, že model sa dá priamo spojiť s Pythonom: načítať dáta, riešiť v cykle, overovať a kresliť výsledky.</p>
+
+  <h3>6.1 Inštalácia</h3>
+  <div class="code"><span class="lang">terminál</span><button class="copy" type="button">Kopírovať</button><pre><code>pip install gamspy
+gamspy install solver dicopt    # optional
+python turning_gamspy.py</code></pre></div>
+  <p>Základná inštalácia obsahuje bezplatnú licenciu pre menšie modely a riešiče vrátane SBB a CONOPT. DICOPT sa doinštaluje druhým príkazom; ak chýba, skripty automaticky použijú SBB.</p>
+
+  <h3>6.2 Ako sa GAMS prepisuje do GAMSPy</h3>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>GAMS</th><th>GAMSPy</th></tr></thead>
+    <tbody>
+      <tr><td><code>INTEGER VARIABLE n;</code></td><td><code>n = Variable(m, "n", type="integer")</code></td></tr>
+      <tr><td><code>POSITIVE VARIABLES Vr, fr, ...;</code></td><td><code>Vr = Variable(m, "Vr", type="positive")</code></td></tr>
+      <tr><td><code>n.LO = 1; n.UP = 10;</code></td><td><code>n.lo, n.up = 1, 10</code></td></tr>
+      <tr><td><code>depth.. n*dr + ds =E= dt;</code></td><td><code>depth[...] = n * dr + ds == dt</code></td></tr>
+      <tr><td><code>F_r.. kf*fr**mu*dr**nu =L= Fmax;</code></td><td><code>F_r[...] = kf * fr**mu * dr**nu &lt;= Fmax</code></td></tr>
+      <tr><td><code>VARIABLE UC;</code> + rovnica <code>OBJ</code></td><td>výraz <code>UC</code> v <code>objective=</code></td></tr>
+      <tr><td><code>OPTION OPTCR = 0;</code></td><td><code>gp.Options(relative_optimality_gap=0)</code></td></tr>
+      <tr><td><code>SOLVE turning MINIMIZING UC USING MINLP;</code></td><td><code>Model(..., problem="MINLP", sense=Sense.MIN)</code> a <code>.solve(solver="DICOPT")</code></td></tr>
+      <tr><td><code>DISPLAY n.L;</code></td><td><code>n.toValue()</code> alebo <code>n.records</code></td></tr>
+    </tbody></table></div>
+
+  <h3>6.3 Model krok za krokom</h3>
+  <p><b>Krok 0: kontajner a dáta.</b> Všetky symboly modelu žijú v jednom objekte <code>Container</code>, ktorý zodpovedá jednému súboru .gms. Dáta sú v základnom skripte obyčajné čísla v Pythone; v kapitole 7 z nich urobíme parametre GAMSPy.</p>
+  <div class="code"><span class="lang">python</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tk">import</span> math
+
+<span class="tk">import</span> gamspy <span class="tk">as</span> gp
+<span class="tk">from</span> gamspy <span class="tk">import</span> Container, Equation, Model, Sense, Variable</code></pre></div>
+  <div class="code"><span class="lang">python</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 0: Container  -  holds all symbols of the model (like one .gms file)</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+m = Container()
+
+<span class="tc"># Data (plain Python numbers; the scenario script turns them into Parameters)</span>
+D, L, dt = <span class="tn">50.0</span>, <span class="tn">300.0</span>, <span class="tn">6.0</span>          <span class="tc"># diameter [mm], length [mm], total depth [mm]</span>
+k0, kt = <span class="tn">0.5</span>, <span class="tn">2.5</span>                    <span class="tc"># machine+labour rate [$/min], tool edge [$]</span>
+te, tc = <span class="tn">1.5</span>, <span class="tn">0.75</span>                   <span class="tc"># tool change time, setup time [min]</span>
+h1, h2 = <span class="tn">7e-4</span>, <span class="tn">0.3</span>                   <span class="tc"># idle time per pass = h1*L + h2 [min]</span>
+C0, p, q, r = <span class="tn">6e11</span>, <span class="tn">5.0</span>, <span class="tn">1.75</span>, <span class="tn">0.75</span>  <span class="tc"># Taylor tool life T = C0 / (V^p f^q d^r)</span>
+kf, mu, nu, Fmax = <span class="tn">108.0</span>, <span class="tn">0.75</span>, <span class="tn">0.95</span>, <span class="tn">200.0</span>      <span class="tc"># force F = kf f^mu d^nu [kgf]</span>
+eta, Pmax = <span class="tn">0.85</span>, <span class="tn">5.0</span>                            <span class="tc"># power P = F V / (6120 eta) [kW]</span>
+kq, tau, phi, delta, Qmax = <span class="tn">132.0</span>, <span class="tn">0.4</span>, <span class="tn">0.2</span>, <span class="tn">0.105</span>, <span class="tn">1000.0</span>  <span class="tc"># temperature [deg C]</span>
+Rn, SRmax = <span class="tn">1.2</span>, <span class="tn">10.0</span>                <span class="tc"># tool nose radius [mm], max. roughness [um]</span>
+P0, CEF = <span class="tn">2.0</span>, <span class="tn">0.4</span>                   <span class="tc"># base power [kW], CO2 factor [kg/kWh]</span></code></pre></div>
+  <p><b>Krok 1: premenné.</b> Počet prechodov je celočíselná premenná (<code>type="integer"</code>) s hranicami 1 až 10, rezné parametre sú kladné spojité premenné s hranicami z tabuľky v kapitole 2. Mocniny ako <code>fr**mu</code> potrebujú kladný základ, preto treba zadať <b>štartovací bod</b> vnútri oblasti: bez neho by CONOPT začal v nule.</p>
+  <div class="code"><span class="lang">python</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 1: Variables</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+n = Variable(m, <span class="ts">&quot;n&quot;</span>, type=<span class="ts">&quot;integer&quot;</span>, description=<span class="ts">&quot;number of rough passes&quot;</span>)
+Vr = Variable(m, <span class="ts">&quot;Vr&quot;</span>, type=<span class="ts">&quot;positive&quot;</span>, description=<span class="ts">&quot;cutting speed, rough [m/min]&quot;</span>)
+fr = Variable(m, <span class="ts">&quot;fr&quot;</span>, type=<span class="ts">&quot;positive&quot;</span>, description=<span class="ts">&quot;feed, rough [mm/rev]&quot;</span>)
+dr = Variable(m, <span class="ts">&quot;dr&quot;</span>, type=<span class="ts">&quot;positive&quot;</span>, description=<span class="ts">&quot;depth of cut, rough [mm]&quot;</span>)
+Vs = Variable(m, <span class="ts">&quot;Vs&quot;</span>, type=<span class="ts">&quot;positive&quot;</span>, description=<span class="ts">&quot;cutting speed, finish [m/min]&quot;</span>)
+fs = Variable(m, <span class="ts">&quot;fs&quot;</span>, type=<span class="ts">&quot;positive&quot;</span>, description=<span class="ts">&quot;feed, finish [mm/rev]&quot;</span>)
+ds = Variable(m, <span class="ts">&quot;ds&quot;</span>, type=<span class="ts">&quot;positive&quot;</span>, description=<span class="ts">&quot;depth of cut, finish [mm]&quot;</span>)
+
+<span class="tc"># (7) Bounds of the machine and of the tool catalogue</span>
+n.lo, n.up = <span class="tn">1</span>, <span class="tn">10</span>
+Vr.lo, Vr.up = <span class="tn">50</span>, <span class="tn">500</span>
+fr.lo, fr.up = <span class="tn">0.1</span>, <span class="tn">0.9</span>
+dr.lo, dr.up = <span class="tn">1.0</span>, <span class="tn">3.0</span>
+Vs.lo, Vs.up = <span class="tn">50</span>, <span class="tn">500</span>
+fs.lo, fs.up = <span class="tn">0.1</span>, <span class="tn">0.9</span>
+ds.lo, ds.up = <span class="tn">0.5</span>, <span class="tn">2.0</span>
+
+<span class="tc"># Starting point: NLP solvers need one inside the domain (x**y with x &gt; 0)</span>
+n.l, Vr.l, fr.l, dr.l, Vs.l, fs.l, ds.l = <span class="tn">2</span>, <span class="tn">100</span>, <span class="tn">0.5</span>, <span class="tn">2.0</span>, <span class="tn">150</span>, <span class="tn">0.25</span>, <span class="tn">1.0</span></code></pre></div>
+  <p><b>Krok 2: rovnice.</b> Rovnica sa vytvorí a potom sa jej priradí výraz cez <code>[...]</code> (znamená „pre všetky prvky“; tu sú rovnice skalárne). Operátory <code>==</code>, <code>&lt;=</code>, <code>&gt;=</code> zodpovedajú <code>=E=</code>, <code>=L=</code>, <code>=G=</code> v GAMS. Opakujúce sa vzťahy (sila, výkon, teplota) sú zapísané ako obyčajné funkcie v Pythone, ktoré vracajú výraz GAMSPy. Rovnakú funkciu tak použijeme pre hrubovanie aj dokončovanie.</p>
+  <div class="code"><span class="lang">python</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 2: Equations   (numbers in brackets = equation numbers in the text)</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tk">def</span> force(f, d):
+    <span class="tk">return</span> kf * f**mu * d**nu
+
+
+<span class="tk">def</span> power(V, f, d):
+    <span class="tk">return</span> force(f, d) * V / (<span class="tn">6120</span> * eta)
+
+
+<span class="tk">def</span> temp(V, f, d):
+    <span class="tk">return</span> kq * V**tau * f**phi * d**delta
+
+
+<span class="tc"># (1) The whole stock must be removed: integer n times continuous dr</span>
+depth = Equation(m, <span class="ts">&quot;depth&quot;</span>, description=<span class="ts">&quot;depth balance&quot;</span>)
+depth[...] = n * dr + ds == dt
+
+<span class="tc"># (2) cutting force, (3) power of the spindle, (4) cutting temperature</span>
+F_r = Equation(m, <span class="ts">&quot;F_r&quot;</span>, description=<span class="ts">&quot;force limit, rough&quot;</span>)
+F_r[...] = force(fr, dr) &lt;= Fmax
+F_s = Equation(m, <span class="ts">&quot;F_s&quot;</span>, description=<span class="ts">&quot;force limit, finish&quot;</span>)
+F_s[...] = force(fs, ds) &lt;= Fmax
+P_r = Equation(m, <span class="ts">&quot;P_r&quot;</span>, description=<span class="ts">&quot;power limit, rough&quot;</span>)
+P_r[...] = power(Vr, fr, dr) &lt;= Pmax
+P_s = Equation(m, <span class="ts">&quot;P_s&quot;</span>, description=<span class="ts">&quot;power limit, finish&quot;</span>)
+P_s[...] = power(Vs, fs, ds) &lt;= Pmax
+Q_r = Equation(m, <span class="ts">&quot;Q_r&quot;</span>, description=<span class="ts">&quot;temperature limit, rough&quot;</span>)
+Q_r[...] = temp(Vr, fr, dr) &lt;= Qmax
+Q_s = Equation(m, <span class="ts">&quot;Q_s&quot;</span>, description=<span class="ts">&quot;temperature limit, finish&quot;</span>)
+Q_s[...] = temp(Vs, fs, ds) &lt;= Qmax
+
+<span class="tc"># (5) surface roughness of the finish pass, Ra ~ f^2 / (8 R) [mm] -&gt; [um]</span>
+Ra = Equation(m, <span class="ts">&quot;Ra&quot;</span>, description=<span class="ts">&quot;surface roughness, finish&quot;</span>)
+Ra[...] = <span class="tn">1000</span> * fs**<span class="tn">2</span> / (<span class="tn">8</span> * Rn) &lt;= SRmax
+
+<span class="tc"># (6) technological links between rough and finish passes</span>
+lnkV = Equation(m, <span class="ts">&quot;lnkV&quot;</span>, description=<span class="ts">&quot;finish speed &gt;= rough speed&quot;</span>)
+lnkV[...] = Vs &gt;= Vr
+lnkf = Equation(m, <span class="ts">&quot;lnkf&quot;</span>, description=<span class="ts">&quot;rough feed &gt;= 2.5 * finish feed&quot;</span>)
+lnkf[...] = fr &gt;= <span class="tn">2.5</span> * fs
+lnkd = Equation(m, <span class="ts">&quot;lnkd&quot;</span>, description=<span class="ts">&quot;rough depth &gt;= finish depth&quot;</span>)
+lnkd[...] = dr &gt;= ds</code></pre></div>
+  <p><b>Krok 3: účelová funkcia.</b> Náklady na kus sú výraz GAMSPy zložený z pomocných výrazov <code>t_r</code>, <code>t_s</code> (čas prechodu) a <code>wear_r</code>, <code>wear_s</code> (prevrátená trvanlivosť <span class="m">1/<i>T</i></span>). Netreba zavádzať premennú <i>UC</i> ani rovnicu pre ňu; výraz sa odovzdá priamo do <code>objective=</code>.</p>
+  <div class="code"><span class="lang">python</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 3: Objective  -  unit production cost [$/piece]</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+t_r = math.pi * D * L / (<span class="tn">1000</span> * Vr * fr)       <span class="tc"># time of one rough pass [min]</span>
+t_s = math.pi * D * L / (<span class="tn">1000</span> * Vs * fs)       <span class="tc"># time of the finish pass [min]</span>
+wear_r = Vr**p * fr**q * dr**r / C0            <span class="tc"># 1/T: tool life used per minute</span>
+wear_s = Vs**p * fs**q * ds**r / C0
+
+cost_cut = k0 * (n * t_r + t_s)                          <span class="tc"># machining time</span>
+cost_idle = k0 * (tc + (h1 * L + h2) * (n + <span class="tn">1</span>))          <span class="tc"># setup, approach/retract</span>
+cost_tool = (k0 * te + kt) * (n * t_r * wear_r + t_s * wear_s)  <span class="tc"># tool change + edge</span>
+UC = cost_cut + cost_idle + cost_tool</code></pre></div>
+  <p><b>Krok 4: model a riešenie.</b> <code>m.getEquations()</code> vezme všetky rovnice kontajnera. Ak je nainštalovaný DICOPT, použije sa; inak SBB.</p>
+  <div class="code"><span class="lang">python</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 4: Model and solve</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+turning = Model(
+    m,
+    <span class="ts">&quot;turning&quot;</span>,
+    equations=m.getEquations(),
+    problem=<span class="ts">&quot;MINLP&quot;</span>,
+    sense=Sense.MIN,
+    objective=UC,
+)
+solver = <span class="ts">&quot;DICOPT&quot;</span> <span class="tk">if</span> <span class="ts">&quot;DICOPT&quot;</span> <span class="tk">in</span> gp.utils.getInstalledSolvers(m.system_directory) <span class="tk">else</span> <span class="ts">&quot;SBB&quot;</span>
+turning.solve(solver=solver, options=gp.Options(relative_optimality_gap=<span class="tn">0</span>))</code></pre></div>
+  <p><b>Krok 5: výsledky a ručná kontrola.</b> Hodnoty premenných sa čítajú cez <code>.toValue()</code>. Druhá časť prepočíta všetko z hodnôt premenných obyčajným Pythonom: hĺbky, trvanlivosti, limity aj náklady. Tak overíte, že model počíta to, čo si myslíte.</p>
+  <div class="code"><span class="lang">python</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 5: Results</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">Solver: </span>{solver}<span class="ts">&quot;</span>)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">Status: </span>{turning.status.name}<span class="ts">, solve status: </span>{turning.solve_status.name}<span class="ts">&quot;</span>)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">Unit cost UC = </span>{turning.objective_value:<span class="ts">.4f</span>}<span class="ts"> $/piece</span><span class="ts">&quot;</span>)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">Rough passes n = </span>{n.toValue():<span class="ts">.0f</span>}<span class="ts">&quot;</span>)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">  rough : V = </span>{Vr.toValue():<span class="ts">7.2f</span>}<span class="ts"> m/min  f = </span>{fr.toValue():<span class="ts">.3f</span>}<span class="ts"> mm/rev  d = </span>{dr.toValue():<span class="ts">.3f</span>}<span class="ts"> mm</span><span class="ts">&quot;</span>)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">  finish: V = </span>{Vs.toValue():<span class="ts">7.2f</span>}<span class="ts"> m/min  f = </span>{fs.toValue():<span class="ts">.3f</span>}<span class="ts"> mm/rev  d = </span>{ds.toValue():<span class="ts">.3f</span>}<span class="ts"> mm</span><span class="ts">&quot;</span>)
+
+<span class="tc"># Hand check: recompute everything from the variable levels in plain Python</span>
+nv, V1, f1, d1, V2, f2, d2 = (x.toValue() <span class="tk">for</span> x <span class="tk">in</span> (n, Vr, fr, dr, Vs, fs, ds))
+T1 = C0 / (V1**p * f1**q * d1**r)
+T2 = C0 / (V2**p * f2**q * d2**r)
+tr_ = math.pi * D * L / (<span class="tn">1000</span> * V1 * f1)
+ts_ = math.pi * D * L / (<span class="tn">1000</span> * V2 * f2)
+c_cut = k0 * (nv * tr_ + ts_)
+c_idle = k0 * (tc + (h1 * L + h2) * (nv + <span class="tn">1</span>))
+c_tool = (k0 * te + kt) * (nv * tr_ / T1 + ts_ / T2)
+<span class="tb">print</span>(<span class="ts">&quot;\nHand check&quot;</span>)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">  depth     : </span>{nv:<span class="ts">.0f</span>}<span class="ts"> * </span>{d1:<span class="ts">.3f</span>}<span class="ts"> + </span>{d2:<span class="ts">.3f</span>}<span class="ts"> = </span>{nv * d1 + d2:<span class="ts">.3f</span>}<span class="ts"> mm</span><span class="ts">&quot;</span>)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">  tool life : T_rough = </span>{T1:<span class="ts">.1f</span>}<span class="ts"> min, T_finish = </span>{T2:<span class="ts">.1f</span>}<span class="ts"> min</span><span class="ts">&quot;</span>)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">  force     : </span>{kf * f1**mu * d1**nu:<span class="ts">.1f</span>}<span class="ts"> / </span>{kf * f2**mu * d2**nu:<span class="ts">.1f</span>}<span class="ts"> kgf (max </span>{Fmax:<span class="ts">.0f</span>}<span class="ts">)</span><span class="ts">&quot;</span>)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">  power     : </span>{kf * f1**mu * d1**nu * V1 / (<span class="tn">6120</span> * eta):<span class="ts">.2f</span>}<span class="ts"> / </span><span class="ts">&quot;</span>
+      <span class="ts">f&quot;</span>{kf * f2**mu * d2**nu * V2 / (<span class="tn">6120</span> * eta):<span class="ts">.2f</span>}<span class="ts"> kW (max </span>{Pmax:<span class="ts">.0f</span>}<span class="ts">)</span><span class="ts">&quot;</span>)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">  temperat. : </span>{kq * V1**tau * f1**phi * d1**delta:<span class="ts">.0f</span>}<span class="ts"> / </span><span class="ts">&quot;</span>
+      <span class="ts">f&quot;</span>{kq * V2**tau * f2**phi * d2**delta:<span class="ts">.0f</span>}<span class="ts"> deg C (max </span>{Qmax:<span class="ts">.0f</span>}<span class="ts">)</span><span class="ts">&quot;</span>)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">  roughness : </span>{<span class="tn">1000</span> * f2**<span class="tn">2</span> / (<span class="tn">8</span> * Rn):<span class="ts">.2f</span>}<span class="ts"> um (max </span>{SRmax:<span class="ts">.0f</span>}<span class="ts">)</span><span class="ts">&quot;</span>)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">  cost      : machining </span>{c_cut:<span class="ts">.4f</span>}<span class="ts"> + idle </span>{c_idle:<span class="ts">.4f</span>}<span class="ts"> + tool </span>{c_tool:<span class="ts">.4f</span>}<span class="ts">&quot;</span>
+      <span class="ts">f&quot;</span><span class="ts"> = </span>{c_cut + c_idle + c_tool:<span class="ts">.4f</span>}<span class="ts"> $/piece</span><span class="ts">&quot;</span>)
+E = ((P0 + kf * f1**mu * d1**nu * V1 / (<span class="tn">6120</span> * eta)) * nv * tr_
+     + (P0 + kf * f2**mu * d2**nu * V2 / (<span class="tn">6120</span> * eta)) * ts_) / <span class="tn">60</span>
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">  cutting time </span>{nv * tr_ + ts_:<span class="ts">.3f</span>}<span class="ts"> min, energy </span>{E:<span class="ts">.4f</span>}<span class="ts"> kWh, CO2 </span>{CEF * E:<span class="ts">.4f</span>}<span class="ts"> kg</span><span class="ts">&quot;</span>)</code></pre></div>
+  <p>Výstup skriptu:</p>
+  <div class="code"><span class="lang">výstup</span><button class="copy" type="button">Kopírovať</button><pre><code>Solver: DICOPT
+Status: Integer, solve status: NormalCompletion
+Unit cost UC = 2.3204 $/piece
+Rough passes n = 2
+  rough : V =  109.90 m/min  f = 0.900 mm/rev  d = 2.079 mm
+  finish: V =  162.53 m/min  f = 0.310 mm/rev  d = 1.842 mm
+
+Hand check
+  depth     : 2 * 2.079 + 1.842 = 6.000 mm
+  tool life : T_rough = 26.0 min, T_finish = 26.0 min
+  force     : 200.0 / 80.1 kgf (max 200)
+  power     : 4.23 / 2.50 kW (max 5)
+  temperat. : 915 / 853 deg C (max 1000)
+  roughness : 10.00 um (max 10)
+  cost      : machining 0.9443 + idle 1.1400 + tool 0.2361 = 2.3204 $/piece
+  cutting time 1.889 min, energy 0.1691 kWh, CO2 0.0676 kg</code></pre></div>
+
+  <h3>6.4 Prečo práve toto riešenie</h3>
+  <ul>
+    <li><b>Dva hrubovacie prechody</b> sú najmenší prípustný počet: jeden prechod by musel odobrať aspoň 6 − 2 = 4 mm, a <i>d</i><sub>r</sub> ≤ 3 mm.</li>
+    <li><b>Posuv pri hrubovaní je na hornej hranici</b> 0.9 mm/ot a rezná sila presne na limite 200 kgf. Hĺbka 2.079 mm je najväčšia, akú sila pri tomto posuve dovolí (108 · 0.9<sup>0.75</sup> · <i>d</i><sup>0.95</sup> = 200). Väčší posuv skracuje strojný čas a opotrebenie na jednotku dĺžky rastie s posuvom pomalšie (q = 1.75 &lt; p = 5) ako s rýchlosťou.</li>
+    <li><b>Posuv pri dokončovaní je presne na limite drsnosti</b>: <span class="m"><i>f</i><sub>s</sub> = √(8 · 1.2 · 10 / 1000) = 0.310 mm/ot</span>.</li>
+    <li><b>Rýchlosti</b> nie sú obmedzené výkonom (4.23 a 2.50 kW z 5 kW) ani teplotou (915 a 853 °C z 1000 °C). Optimum je tam, kde sa vyrovná strojný čas a opotrebenie, a trvanlivosť vyjde 26.0 min, presne podľa vzťahu (E) z kapitoly 3.</li>
+    <li><b>Dokončovanie je hlboké</b> (<i>d</i><sub>s</sub> = 1.842 mm): zvyšok prídavku po dvoch najhlbších povolených hrubovacích rezoch. Pri posuve 0.310 mm/ot je sila malá (80 kgf), takže hlbší dokončovací rez stojí len o niečo väčšie opotrebenie nástroja.</li>
+    <li>Najväčšia zložka nákladov sú <b>vedľajšie časy</b> (1.140 $ zo 2.320 $). Preto sa každý ďalší prechod tak „predraží“.</li>
+  </ul>
+  <details class="full"><summary>Celý skript turning_gamspy.py</summary>
+  <div class="code"><span class="lang">python · turning_gamspy.py</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="ts">r&quot;&quot;&quot;
+Multi-pass turning: number of passes and cutting conditions (MINLP) - GAMSPy
+============================================================================
+A bar of diameter D and length L must be turned down by the total depth dt.
+The stock is removed by n rough passes of equal depth dr and one finish
+pass of depth ds:
+
+        |&lt;------------------ total depth dt ------------------&gt;|
+        | rough 1 | rough 2 |  ...  | rough n |     finish     |
+        |   dr    |   dr    |       |   dr    |       ds       |
+
+        dt = n * dr + ds          n integer, dr and ds continuous
+
+For every pass we choose the cutting speed V [m/min], the feed f [mm/rev]
+and the depth of cut d [mm]. Goal: minimum unit production cost [$/piece].
+
+Formulation in the spirit of the classic benchmark of Shin &amp; Joo (1992)
+and Chen &amp; Tsai (1996), simplified for teaching; the data are illustrative.
+
+Run:  python turning_gamspy.py
+&quot;&quot;&quot;</span>
+
+<span class="tk">import</span> math
+
+<span class="tk">import</span> gamspy <span class="tk">as</span> gp
+<span class="tk">from</span> gamspy <span class="tk">import</span> Container, Equation, Model, Sense, Variable
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 0: Container  -  holds all symbols of the model (like one .gms file)</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+m = Container()
+
+<span class="tc"># Data (plain Python numbers; the scenario script turns them into Parameters)</span>
+D, L, dt = <span class="tn">50.0</span>, <span class="tn">300.0</span>, <span class="tn">6.0</span>          <span class="tc"># diameter [mm], length [mm], total depth [mm]</span>
+k0, kt = <span class="tn">0.5</span>, <span class="tn">2.5</span>                    <span class="tc"># machine+labour rate [$/min], tool edge [$]</span>
+te, tc = <span class="tn">1.5</span>, <span class="tn">0.75</span>                   <span class="tc"># tool change time, setup time [min]</span>
+h1, h2 = <span class="tn">7e-4</span>, <span class="tn">0.3</span>                   <span class="tc"># idle time per pass = h1*L + h2 [min]</span>
+C0, p, q, r = <span class="tn">6e11</span>, <span class="tn">5.0</span>, <span class="tn">1.75</span>, <span class="tn">0.75</span>  <span class="tc"># Taylor tool life T = C0 / (V^p f^q d^r)</span>
+kf, mu, nu, Fmax = <span class="tn">108.0</span>, <span class="tn">0.75</span>, <span class="tn">0.95</span>, <span class="tn">200.0</span>      <span class="tc"># force F = kf f^mu d^nu [kgf]</span>
+eta, Pmax = <span class="tn">0.85</span>, <span class="tn">5.0</span>                            <span class="tc"># power P = F V / (6120 eta) [kW]</span>
+kq, tau, phi, delta, Qmax = <span class="tn">132.0</span>, <span class="tn">0.4</span>, <span class="tn">0.2</span>, <span class="tn">0.105</span>, <span class="tn">1000.0</span>  <span class="tc"># temperature [deg C]</span>
+Rn, SRmax = <span class="tn">1.2</span>, <span class="tn">10.0</span>                <span class="tc"># tool nose radius [mm], max. roughness [um]</span>
+P0, CEF = <span class="tn">2.0</span>, <span class="tn">0.4</span>                   <span class="tc"># base power [kW], CO2 factor [kg/kWh]</span>
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 1: Variables</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+n = Variable(m, <span class="ts">&quot;n&quot;</span>, type=<span class="ts">&quot;integer&quot;</span>, description=<span class="ts">&quot;number of rough passes&quot;</span>)
+Vr = Variable(m, <span class="ts">&quot;Vr&quot;</span>, type=<span class="ts">&quot;positive&quot;</span>, description=<span class="ts">&quot;cutting speed, rough [m/min]&quot;</span>)
+fr = Variable(m, <span class="ts">&quot;fr&quot;</span>, type=<span class="ts">&quot;positive&quot;</span>, description=<span class="ts">&quot;feed, rough [mm/rev]&quot;</span>)
+dr = Variable(m, <span class="ts">&quot;dr&quot;</span>, type=<span class="ts">&quot;positive&quot;</span>, description=<span class="ts">&quot;depth of cut, rough [mm]&quot;</span>)
+Vs = Variable(m, <span class="ts">&quot;Vs&quot;</span>, type=<span class="ts">&quot;positive&quot;</span>, description=<span class="ts">&quot;cutting speed, finish [m/min]&quot;</span>)
+fs = Variable(m, <span class="ts">&quot;fs&quot;</span>, type=<span class="ts">&quot;positive&quot;</span>, description=<span class="ts">&quot;feed, finish [mm/rev]&quot;</span>)
+ds = Variable(m, <span class="ts">&quot;ds&quot;</span>, type=<span class="ts">&quot;positive&quot;</span>, description=<span class="ts">&quot;depth of cut, finish [mm]&quot;</span>)
+
+<span class="tc"># (7) Bounds of the machine and of the tool catalogue</span>
+n.lo, n.up = <span class="tn">1</span>, <span class="tn">10</span>
+Vr.lo, Vr.up = <span class="tn">50</span>, <span class="tn">500</span>
+fr.lo, fr.up = <span class="tn">0.1</span>, <span class="tn">0.9</span>
+dr.lo, dr.up = <span class="tn">1.0</span>, <span class="tn">3.0</span>
+Vs.lo, Vs.up = <span class="tn">50</span>, <span class="tn">500</span>
+fs.lo, fs.up = <span class="tn">0.1</span>, <span class="tn">0.9</span>
+ds.lo, ds.up = <span class="tn">0.5</span>, <span class="tn">2.0</span>
+
+<span class="tc"># Starting point: NLP solvers need one inside the domain (x**y with x &gt; 0)</span>
+n.l, Vr.l, fr.l, dr.l, Vs.l, fs.l, ds.l = <span class="tn">2</span>, <span class="tn">100</span>, <span class="tn">0.5</span>, <span class="tn">2.0</span>, <span class="tn">150</span>, <span class="tn">0.25</span>, <span class="tn">1.0</span>
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 2: Equations   (numbers in brackets = equation numbers in the text)</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tk">def</span> force(f, d):
+    <span class="tk">return</span> kf * f**mu * d**nu
+
+
+<span class="tk">def</span> power(V, f, d):
+    <span class="tk">return</span> force(f, d) * V / (<span class="tn">6120</span> * eta)
+
+
+<span class="tk">def</span> temp(V, f, d):
+    <span class="tk">return</span> kq * V**tau * f**phi * d**delta
+
+
+<span class="tc"># (1) The whole stock must be removed: integer n times continuous dr</span>
+depth = Equation(m, <span class="ts">&quot;depth&quot;</span>, description=<span class="ts">&quot;depth balance&quot;</span>)
+depth[...] = n * dr + ds == dt
+
+<span class="tc"># (2) cutting force, (3) power of the spindle, (4) cutting temperature</span>
+F_r = Equation(m, <span class="ts">&quot;F_r&quot;</span>, description=<span class="ts">&quot;force limit, rough&quot;</span>)
+F_r[...] = force(fr, dr) &lt;= Fmax
+F_s = Equation(m, <span class="ts">&quot;F_s&quot;</span>, description=<span class="ts">&quot;force limit, finish&quot;</span>)
+F_s[...] = force(fs, ds) &lt;= Fmax
+P_r = Equation(m, <span class="ts">&quot;P_r&quot;</span>, description=<span class="ts">&quot;power limit, rough&quot;</span>)
+P_r[...] = power(Vr, fr, dr) &lt;= Pmax
+P_s = Equation(m, <span class="ts">&quot;P_s&quot;</span>, description=<span class="ts">&quot;power limit, finish&quot;</span>)
+P_s[...] = power(Vs, fs, ds) &lt;= Pmax
+Q_r = Equation(m, <span class="ts">&quot;Q_r&quot;</span>, description=<span class="ts">&quot;temperature limit, rough&quot;</span>)
+Q_r[...] = temp(Vr, fr, dr) &lt;= Qmax
+Q_s = Equation(m, <span class="ts">&quot;Q_s&quot;</span>, description=<span class="ts">&quot;temperature limit, finish&quot;</span>)
+Q_s[...] = temp(Vs, fs, ds) &lt;= Qmax
+
+<span class="tc"># (5) surface roughness of the finish pass, Ra ~ f^2 / (8 R) [mm] -&gt; [um]</span>
+Ra = Equation(m, <span class="ts">&quot;Ra&quot;</span>, description=<span class="ts">&quot;surface roughness, finish&quot;</span>)
+Ra[...] = <span class="tn">1000</span> * fs**<span class="tn">2</span> / (<span class="tn">8</span> * Rn) &lt;= SRmax
+
+<span class="tc"># (6) technological links between rough and finish passes</span>
+lnkV = Equation(m, <span class="ts">&quot;lnkV&quot;</span>, description=<span class="ts">&quot;finish speed &gt;= rough speed&quot;</span>)
+lnkV[...] = Vs &gt;= Vr
+lnkf = Equation(m, <span class="ts">&quot;lnkf&quot;</span>, description=<span class="ts">&quot;rough feed &gt;= 2.5 * finish feed&quot;</span>)
+lnkf[...] = fr &gt;= <span class="tn">2.5</span> * fs
+lnkd = Equation(m, <span class="ts">&quot;lnkd&quot;</span>, description=<span class="ts">&quot;rough depth &gt;= finish depth&quot;</span>)
+lnkd[...] = dr &gt;= ds
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 3: Objective  -  unit production cost [$/piece]</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+t_r = math.pi * D * L / (<span class="tn">1000</span> * Vr * fr)       <span class="tc"># time of one rough pass [min]</span>
+t_s = math.pi * D * L / (<span class="tn">1000</span> * Vs * fs)       <span class="tc"># time of the finish pass [min]</span>
+wear_r = Vr**p * fr**q * dr**r / C0            <span class="tc"># 1/T: tool life used per minute</span>
+wear_s = Vs**p * fs**q * ds**r / C0
+
+cost_cut = k0 * (n * t_r + t_s)                          <span class="tc"># machining time</span>
+cost_idle = k0 * (tc + (h1 * L + h2) * (n + <span class="tn">1</span>))          <span class="tc"># setup, approach/retract</span>
+cost_tool = (k0 * te + kt) * (n * t_r * wear_r + t_s * wear_s)  <span class="tc"># tool change + edge</span>
+UC = cost_cut + cost_idle + cost_tool
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 4: Model and solve</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+turning = Model(
+    m,
+    <span class="ts">&quot;turning&quot;</span>,
+    equations=m.getEquations(),
+    problem=<span class="ts">&quot;MINLP&quot;</span>,
+    sense=Sense.MIN,
+    objective=UC,
+)
+solver = <span class="ts">&quot;DICOPT&quot;</span> <span class="tk">if</span> <span class="ts">&quot;DICOPT&quot;</span> <span class="tk">in</span> gp.utils.getInstalledSolvers(m.system_directory) <span class="tk">else</span> <span class="ts">&quot;SBB&quot;</span>
+turning.solve(solver=solver, options=gp.Options(relative_optimality_gap=<span class="tn">0</span>))
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 5: Results</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">Solver: </span>{solver}<span class="ts">&quot;</span>)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">Status: </span>{turning.status.name}<span class="ts">, solve status: </span>{turning.solve_status.name}<span class="ts">&quot;</span>)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">Unit cost UC = </span>{turning.objective_value:<span class="ts">.4f</span>}<span class="ts"> $/piece</span><span class="ts">&quot;</span>)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">Rough passes n = </span>{n.toValue():<span class="ts">.0f</span>}<span class="ts">&quot;</span>)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">  rough : V = </span>{Vr.toValue():<span class="ts">7.2f</span>}<span class="ts"> m/min  f = </span>{fr.toValue():<span class="ts">.3f</span>}<span class="ts"> mm/rev  d = </span>{dr.toValue():<span class="ts">.3f</span>}<span class="ts"> mm</span><span class="ts">&quot;</span>)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">  finish: V = </span>{Vs.toValue():<span class="ts">7.2f</span>}<span class="ts"> m/min  f = </span>{fs.toValue():<span class="ts">.3f</span>}<span class="ts"> mm/rev  d = </span>{ds.toValue():<span class="ts">.3f</span>}<span class="ts"> mm</span><span class="ts">&quot;</span>)
+
+<span class="tc"># Hand check: recompute everything from the variable levels in plain Python</span>
+nv, V1, f1, d1, V2, f2, d2 = (x.toValue() <span class="tk">for</span> x <span class="tk">in</span> (n, Vr, fr, dr, Vs, fs, ds))
+T1 = C0 / (V1**p * f1**q * d1**r)
+T2 = C0 / (V2**p * f2**q * d2**r)
+tr_ = math.pi * D * L / (<span class="tn">1000</span> * V1 * f1)
+ts_ = math.pi * D * L / (<span class="tn">1000</span> * V2 * f2)
+c_cut = k0 * (nv * tr_ + ts_)
+c_idle = k0 * (tc + (h1 * L + h2) * (nv + <span class="tn">1</span>))
+c_tool = (k0 * te + kt) * (nv * tr_ / T1 + ts_ / T2)
+<span class="tb">print</span>(<span class="ts">&quot;\nHand check&quot;</span>)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">  depth     : </span>{nv:<span class="ts">.0f</span>}<span class="ts"> * </span>{d1:<span class="ts">.3f</span>}<span class="ts"> + </span>{d2:<span class="ts">.3f</span>}<span class="ts"> = </span>{nv * d1 + d2:<span class="ts">.3f</span>}<span class="ts"> mm</span><span class="ts">&quot;</span>)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">  tool life : T_rough = </span>{T1:<span class="ts">.1f</span>}<span class="ts"> min, T_finish = </span>{T2:<span class="ts">.1f</span>}<span class="ts"> min</span><span class="ts">&quot;</span>)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">  force     : </span>{kf * f1**mu * d1**nu:<span class="ts">.1f</span>}<span class="ts"> / </span>{kf * f2**mu * d2**nu:<span class="ts">.1f</span>}<span class="ts"> kgf (max </span>{Fmax:<span class="ts">.0f</span>}<span class="ts">)</span><span class="ts">&quot;</span>)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">  power     : </span>{kf * f1**mu * d1**nu * V1 / (<span class="tn">6120</span> * eta):<span class="ts">.2f</span>}<span class="ts"> / </span><span class="ts">&quot;</span>
+      <span class="ts">f&quot;</span>{kf * f2**mu * d2**nu * V2 / (<span class="tn">6120</span> * eta):<span class="ts">.2f</span>}<span class="ts"> kW (max </span>{Pmax:<span class="ts">.0f</span>}<span class="ts">)</span><span class="ts">&quot;</span>)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">  temperat. : </span>{kq * V1**tau * f1**phi * d1**delta:<span class="ts">.0f</span>}<span class="ts"> / </span><span class="ts">&quot;</span>
+      <span class="ts">f&quot;</span>{kq * V2**tau * f2**phi * d2**delta:<span class="ts">.0f</span>}<span class="ts"> deg C (max </span>{Qmax:<span class="ts">.0f</span>}<span class="ts">)</span><span class="ts">&quot;</span>)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">  roughness : </span>{<span class="tn">1000</span> * f2**<span class="tn">2</span> / (<span class="tn">8</span> * Rn):<span class="ts">.2f</span>}<span class="ts"> um (max </span>{SRmax:<span class="ts">.0f</span>}<span class="ts">)</span><span class="ts">&quot;</span>)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">  cost      : machining </span>{c_cut:<span class="ts">.4f</span>}<span class="ts"> + idle </span>{c_idle:<span class="ts">.4f</span>}<span class="ts"> + tool </span>{c_tool:<span class="ts">.4f</span>}<span class="ts">&quot;</span>
+      <span class="ts">f&quot;</span><span class="ts"> = </span>{c_cut + c_idle + c_tool:<span class="ts">.4f</span>}<span class="ts"> $/piece</span><span class="ts">&quot;</span>)
+E = ((P0 + kf * f1**mu * d1**nu * V1 / (<span class="tn">6120</span> * eta)) * nv * tr_
+     + (P0 + kf * f2**mu * d2**nu * V2 / (<span class="tn">6120</span> * eta)) * ts_) / <span class="tn">60</span>
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">  cutting time </span>{nv * tr_ + ts_:<span class="ts">.3f</span>}<span class="ts"> min, energy </span>{E:<span class="ts">.4f</span>}<span class="ts"> kWh, CO2 </span>{CEF * E:<span class="ts">.4f</span>}<span class="ts"> kg</span><span class="ts">&quot;</span>)</code></pre></div>
+  </details>
+</section>
+
+<section class="band txt" id="analyza">
+  <h2>7 Analýza citlivosti: keď sa zmení stroj, nástroj alebo diel</h2>
+  <p>V základnom skripte sú dáta obyčajné čísla v Pythone. Ak chceme model riešiť pre veľa variantov, je lepšie urobiť z nich <b>parametre GAMSPy</b> (<code>Parameter</code>). Model sa potom zostaví <b>raz</b> a pred každým riešením sa zmenia len hodnoty parametrov cez <code>setRecords</code>. Tak sa nemusí znova vytvárať kontajner, premenné ani rovnice.</p>
+  <p>Parametrická verzia má navyše parameter <i>w</i> [$/kg CO₂], ktorý pridá emisie do účelovej funkcie: <span class="m">min <i>UC</i> + <i>w</i> · CO₂</span>. Pri <i>w</i> = 0 sú to čisté náklady. Rôznymi hodnotami <i>w</i> sa dá prejsť kompromisom medzi nákladmi a emisiami (váhová metóda viackriteriálnej optimalizácie). Pridali sme aj parameter <code>drmax</code>, hornú hranicu hĺbky hrubovacieho rezu.</p>
+  <h3>7.1 Parametre a účelová funkcia s parametrami</h3>
+  <div class="code"><span class="lang">python</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 1: Parameters (input data) - base values</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+BASE = {
+    <span class="ts">&quot;D&quot;</span>: <span class="tn">50.0</span>, <span class="ts">&quot;L&quot;</span>: <span class="tn">300.0</span>, <span class="ts">&quot;dt&quot;</span>: <span class="tn">6.0</span>,      <span class="tc"># part [mm]</span>
+    <span class="ts">&quot;k0&quot;</span>: <span class="tn">0.5</span>, <span class="ts">&quot;kt&quot;</span>: <span class="tn">2.5</span>,                   <span class="tc"># rate [$/min], tool edge [$]</span>
+    <span class="ts">&quot;te&quot;</span>: <span class="tn">1.5</span>, <span class="ts">&quot;tc&quot;</span>: <span class="tn">0.75</span>,                  <span class="tc"># tool change, setup [min]</span>
+    <span class="ts">&quot;h1&quot;</span>: <span class="tn">7e-4</span>, <span class="ts">&quot;h2&quot;</span>: <span class="tn">0.3</span>,                  <span class="tc"># idle per pass = h1*L + h2 [min]</span>
+    <span class="ts">&quot;Fmax&quot;</span>: <span class="tn">200.0</span>, <span class="ts">&quot;Pmax&quot;</span>: <span class="tn">5.0</span>, <span class="ts">&quot;Qmax&quot;</span>: <span class="tn">1000.0</span>,   <span class="tc"># force, power, temperature</span>
+    <span class="ts">&quot;SRmax&quot;</span>: <span class="tn">10.0</span>, <span class="ts">&quot;Rn&quot;</span>: <span class="tn">1.2</span>,               <span class="tc"># roughness [um], nose radius [mm]</span>
+    <span class="ts">&quot;drmax&quot;</span>: <span class="tn">3.0</span>,                           <span class="tc"># max. rough depth of cut [mm]</span>
+    <span class="ts">&quot;P0&quot;</span>: <span class="tn">2.0</span>, <span class="ts">&quot;CEF&quot;</span>: <span class="tn">0.4</span>, <span class="ts">&quot;w&quot;</span>: <span class="tn">0.0</span>,        <span class="tc"># base power, CO2 factor, CO2 price</span>
+}
+par = {k: Parameter(m, k, records=v) <span class="tk">for</span> k, v <span class="tk">in</span> BASE.items()}
+D, L, dt = par[<span class="ts">&quot;D&quot;</span>], par[<span class="ts">&quot;L&quot;</span>], par[<span class="ts">&quot;dt&quot;</span>]
+C0, p, q, r = <span class="tn">6e11</span>, <span class="tn">5.0</span>, <span class="tn">1.75</span>, <span class="tn">0.75</span>         <span class="tc"># Taylor constants (fixed)</span>
+kf, mu, nu, eta = <span class="tn">108.0</span>, <span class="tn">0.75</span>, <span class="tn">0.95</span>, <span class="tn">0.85</span>
+kq, tau, phi, delta = <span class="tn">132.0</span>, <span class="tn">0.4</span>, <span class="tn">0.2</span>, <span class="tn">0.105</span>
+
+<span class="tc"># ... Steps 2 and 3: variables and equations as in turning_gamspy.py ...</span>
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 4: Objective with parameters: unit cost + w * CO2</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+t_r = math.pi * D * L / (<span class="tn">1000</span> * Vr * fr)
+t_s = math.pi * D * L / (<span class="tn">1000</span> * Vs * fs)
+UC = (par[<span class="ts">&quot;k0&quot;</span>] * (n * t_r + t_s)
+      + par[<span class="ts">&quot;k0&quot;</span>] * (par[<span class="ts">&quot;tc&quot;</span>] + (par[<span class="ts">&quot;h1&quot;</span>] * L + par[<span class="ts">&quot;h2&quot;</span>]) * (n + <span class="tn">1</span>))
+      + (par[<span class="ts">&quot;k0&quot;</span>] * par[<span class="ts">&quot;te&quot;</span>] + par[<span class="ts">&quot;kt&quot;</span>])
+      * (n * t_r * Vr**p * fr**q * dr**r + t_s * Vs**p * fs**q * ds**r) / C0)
+energy = ((par[<span class="ts">&quot;P0&quot;</span>] + power(Vr, fr, dr)) * n * t_r
+          + (par[<span class="ts">&quot;P0&quot;</span>] + power(Vs, fs, ds)) * t_s) / <span class="tn">60</span>        <span class="tc"># [kWh]</span>
+CO2 = par[<span class="ts">&quot;CEF&quot;</span>] * energy                                      <span class="tc"># [kg]</span>
+
+turning = Model(m, <span class="ts">&quot;turning&quot;</span>, equations=eqs, problem=<span class="ts">&quot;MINLP&quot;</span>,
+                sense=Sense.MIN, objective=UC + par[<span class="ts">&quot;w&quot;</span>] * CO2)
+
+SOLVER = <span class="ts">&quot;DICOPT&quot;</span> <span class="tk">if</span> <span class="ts">&quot;DICOPT&quot;</span> <span class="tk">in</span> gp.utils.getInstalledSolvers(m.system_directory) <span class="tk">else</span> <span class="ts">&quot;SBB&quot;</span>
+OPTS = gp.Options(relative_optimality_gap=<span class="tn">0</span>)
+
+<span class="tc"># DICOPT stopping rule:</span>
+<span class="tc">#   2 = default, stop as soon as the NLP subproblem gets worse (fast, heuristic)</span>
+<span class="tc">#   1 = stop only when the bounds cross (more iterations, more reliable)</span>
+DICOPT_STOP = <span class="tn">2</span>
+SOLVER_OPTS = {<span class="ts">&quot;stop&quot;</span>: DICOPT_STOP} <span class="tk">if</span> SOLVER == <span class="ts">&quot;DICOPT&quot;</span> <span class="tk">else</span> <span class="tk">None</span>
+START = (<span class="tn">100</span>, <span class="tn">0.5</span>, <span class="tn">150</span>, <span class="tn">0.25</span>, <span class="tn">1.0</span>)          <span class="tc"># Vr, fr, Vs, fs, ds</span></code></pre></div>
+  <h3>7.2 Riešenie jedného scenára a kontrolný prepočet</h3>
+  <p><code>solve_case(**zmeny)</code> nastaví všetky parametre na základné hodnoty, prepíše tie zmenené, vráti štartovací bod a vyrieši MINLP. <code>enumerate_all</code> postupne zafixuje <i>n</i> = 1 … 10 (<code>n.fx = k</code>), pre každé vyrieši NLP z troch štartovacích bodov a vráti najlepšie riešenie. Na konci <i>n</i> znova uvoľní.</p>
+  <div class="code"><span class="lang">python</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tk">def</span> solve_case(**changes):
+    <span class="ts">&quot;&quot;&quot;Set parameters (base values + changes), solve, return the results.&quot;&quot;&quot;</span>
+    P = {**BASE, **changes}
+    <span class="tk">for</span> name, value <span class="tk">in</span> P.items():
+        par[name].setRecords(value)
+    <span class="tk">for</span> v, s <span class="tk">in</span> <span class="tb">zip</span>((Vr, fr, Vs, fs, ds), START):
+        v.l = s
+    n.l = <span class="tn">2</span>
+    dr.l = (P[<span class="ts">&quot;dt&quot;</span>] - <span class="tn">1.0</span>) / <span class="tn">2</span>
+    turning.solve(solver=SOLVER, options=OPTS, solver_options=SOLVER_OPTS)
+    <span class="tk">if</span> turning.status.name <span class="tk">not</span> <span class="tk">in</span> (<span class="ts">&quot;OptimalGlobal&quot;</span>, <span class="ts">&quot;OptimalLocal&quot;</span>, <span class="ts">&quot;Integer&quot;</span>):
+        <span class="tk">return</span> <span class="tk">None</span>
+    <span class="tk">return</span> {**kpi(P), <span class="ts">&quot;obj&quot;</span>: turning.objective_value}</code></pre></div>
+  <div class="code"><span class="lang">python</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tk">def</span> enumerate_all(starts=((<span class="tn">80</span>, <span class="tn">.5</span>, <span class="tn">120</span>, <span class="tn">.2</span>, <span class="tn">1.0</span>), (<span class="tn">150</span>, <span class="tn">.8</span>, <span class="tn">250</span>, <span class="tn">.3</span>, <span class="tn">.6</span>), (<span class="tn">60</span>, <span class="tn">.3</span>, <span class="tn">300</span>, <span class="tn">.15</span>, <span class="tn">1.5</span>)),
+                  verbose=<span class="tk">False</span>, **changes):
+    <span class="ts">&quot;&quot;&quot;Check: fix n = 1..NMAX and solve an NLP from several starting points.
+    The best of them is the reference optimum. One MINLP run can stop in a
+    local optimum (power-law constraints are nonconvex in V, f, d) or stop
+    too early (DICOPT stopping rule).&quot;&quot;&quot;</span>
+    P = {**BASE, **changes}
+    <span class="tk">for</span> name, value <span class="tk">in</span> P.items():
+        par[name].setRecords(value)
+    best, rows = <span class="tk">None</span>, []
+    <span class="tk">for</span> k <span class="tk">in</span> <span class="tb">range</span>(<span class="tn">1</span>, NMAX + <span class="tn">1</span>):
+        n.fx = k
+        res = <span class="tk">None</span>
+        <span class="tk">for</span> s <span class="tk">in</span> starts:
+            <span class="tk">for</span> v, val <span class="tk">in</span> <span class="tb">zip</span>((Vr, fr, Vs, fs, ds), s):
+                v.l = val
+            dr.l = <span class="tb">max</span>(<span class="tn">1.0</span>, (P[<span class="ts">&quot;dt&quot;</span>] - s[<span class="tn">4</span>]) / k)
+            turning.solve(solver=SOLVER, options=OPTS, solver_options=SOLVER_OPTS)
+            <span class="tk">if</span> turning.status.name <span class="tk">in</span> (<span class="ts">&quot;OptimalGlobal&quot;</span>, <span class="ts">&quot;OptimalLocal&quot;</span>, <span class="ts">&quot;Integer&quot;</span>):
+                <span class="tk">if</span> res <span class="tk">is</span> <span class="tk">None</span> <span class="tk">or</span> turning.objective_value &lt; res[<span class="ts">&quot;obj&quot;</span>] - <span class="tn">1e-9</span>:
+                    res = {**kpi(P), <span class="ts">&quot;obj&quot;</span>: turning.objective_value}
+        rows.append((k, res))
+        <span class="tk">if</span> res <span class="tk">and</span> (best <span class="tk">is</span> <span class="tk">None</span> <span class="tk">or</span> res[<span class="ts">&quot;obj&quot;</span>] &lt; best[<span class="ts">&quot;obj&quot;</span>] - <span class="tn">1e-9</span>):
+            best = res
+    n.lo, n.up = <span class="tn">1</span>, NMAX                    <span class="tc"># release n again</span>
+    <span class="tk">if</span> verbose:
+        <span class="tk">for</span> k, res <span class="tk">in</span> rows:
+            <span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">    n = </span>{k:<span class="ts">2d</span>}<span class="ts">: </span><span class="ts">&quot;</span> + (<span class="ts">f&quot;</span><span class="ts">UC = </span>{res[<span class="ts">&#x27;UC&#x27;</span>]:<span class="ts">.4f</span>}<span class="ts">  CO2 = </span>{res[<span class="ts">&#x27;CO2&#x27;</span>]:<span class="ts">.4f</span>}<span class="ts">  obj = </span>{res[<span class="ts">&#x27;obj&#x27;</span>]:<span class="ts">.4f</span>}<span class="ts">&quot;</span>
+                                        <span class="tk">if</span> res <span class="tk">else</span> <span class="ts">&quot;infeasible&quot;</span>))
+    <span class="tk">return</span> best</code></pre></div>
+
+  <h3>7.3 Scenáre</h3>
+  <p>Výsledky skriptu (DICOPT, <code>stop = 2</code>; všetky zhodné s prepočtom všetkých <i>n</i>). Rýchlosti v m/min, posuvy v mm/ot, hĺbky v mm, CO₂ v g/kus:</p>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>Scenár</th><th class="n"><i>n</i></th><th class="n">Náklady [$]</th><th class="n">CO₂</th><th class="n"><i>V</i><sub>r</sub></th><th class="n"><i>f</i><sub>r</sub></th><th class="n"><i>d</i><sub>r</sub></th><th class="n"><i>V</i><sub>s</sub></th><th class="n"><i>f</i><sub>s</sub></th><th class="n"><i>d</i><sub>s</sub></th></tr></thead>
+    <tbody>
+      <tr class="best"><td>základ</td><td class="n">2</td><td class="n">2.3204</td><td class="n">67.6</td><td class="n">109.9</td><td class="n">0.900</td><td class="n">2.079</td><td class="n">162.5</td><td class="n">0.310</td><td class="n">1.842</td></tr>
+      <tr><td>prídavok <i>d</i><sub>t</sub> = 9 mm</td><td class="n">3</td><td class="n">2.9868</td><td class="n">97.5</td><td class="n">113.7</td><td class="n">0.778</td><td class="n">2.333</td><td class="n">160.5</td><td class="n">0.310</td><td class="n">2.000</td></tr>
+      <tr><td>slabší stroj <i>P</i><sub>max</sub> = 3 kW</td><td class="n">2</td><td class="n">2.4130</td><td class="n">72.6</td><td class="n">80.9</td><td class="n">0.900</td><td class="n">2.000</td><td class="n">160.5</td><td class="n">0.310</td><td class="n">2.000</td></tr>
+      <tr><td>drahší brit <i>k</i><sub>t</sub> = 8 $</td><td class="n">2</td><td class="n">2.5790</td><td class="n">73.2</td><td class="n">90.1</td><td class="n">0.900</td><td class="n">2.079</td><td class="n">133.3</td><td class="n">0.310</td><td class="n">1.842</td></tr>
+      <tr><td>drahší stroj <i>k</i><sub>0</sub> = 1.5 $/min</td><td class="n">2</td><td class="n">6.4869</td><td class="n">64.3</td><td class="n">126.9</td><td class="n">0.900</td><td class="n">2.079</td><td class="n">187.7</td><td class="n">0.310</td><td class="n">1.842</td></tr>
+      <tr><td>jemnejší povrch <i>Ra</i><sub>max</sub> = 4 µm</td><td class="n">2</td><td class="n">2.5233</td><td class="n">73.9</td><td class="n">109.9</td><td class="n">0.900</td><td class="n">2.079</td><td class="n">190.8</td><td class="n">0.196</td><td class="n">1.842</td></tr>
+      <tr><td>pevnejší nástroj <i>F</i><sub>max</sub> = 300 kgf</td><td class="n">2</td><td class="n">2.2457</td><td class="n">63.8</td><td class="n">99.7</td><td class="n">0.900</td><td class="n">2.750</td><td class="n">197.6</td><td class="n">0.310</td><td class="n">0.500</td></tr>
+      <tr><td>max. hĺbka hrubovania 2 mm</td><td class="n">2</td><td class="n">2.3242</td><td class="n">68.0</td><td class="n">110.5</td><td class="n">0.900</td><td class="n">2.000</td><td class="n">160.5</td><td class="n">0.310</td><td class="n">2.000</td></tr>
+      <tr><td>cena CO₂ <i>w</i> = 50 $/kg</td><td class="n">2</td><td class="n">2.4016</td><td class="n">63.7</td><td class="n">130.0</td><td class="n">0.900</td><td class="n">2.079</td><td class="n">192.5</td><td class="n">0.310</td><td class="n">1.842</td></tr>
+      <tr><td>cena CO₂ <i>w</i> = 600 $/kg</td><td class="n">2</td><td class="n">2.6632</td><td class="n">61.6</td><td class="n">130.0</td><td class="n">0.900</td><td class="n">2.079</td><td class="n">241.7</td><td class="n">0.310</td><td class="n">1.842</td></tr>
+      <tr><td>cena CO₂ <i>w</i> = 2000 $/kg</td><td class="n">3</td><td class="n">3.4714</td><td class="n">61.0</td><td class="n">142.0</td><td class="n">0.900</td><td class="n">1.833</td><td class="n">340.4</td><td class="n">0.310</td><td class="n">0.500</td></tr>
+    </tbody></table></div>
+  <p>Čo si všimnúť:</p>
+  <ul>
+    <li><b>Drahší brit</b> zníži rýchlosti (nástroj treba šetriť), <b>drahší stroj</b> ich zvýši (treba šetriť čas). Trvanlivosť sa v oboch prípadoch riadi vzťahom (E): pri <i>k</i><sub>t</sub> = 8 $ je 4 · (1.5 + 16) = 70 min, pri <i>k</i><sub>0</sub> = 1.5 $/min je 4 · (1.5 + 1.67) = 12.7 min.</li>
+    <li><b>Slabší stroj</b> (3 kW) obmedzí rýchlosť hrubovania výkonom (80.9 m/min). Optimum potom prenesie čo najviac prídavku do dokončovania (<i>d</i><sub>s</sub> = 2.0 mm).</li>
+    <li><b>Pevnejší nástroj</b> (300 kgf) dovolí hlbšie hrubovanie a tenký dokončovací rez 0.5 mm, ktorý sa dá robiť rýchlejšie.</li>
+    <li><b>Cena emisií</b> zvýši rýchlosti: emisie tu určuje hlavne základný príkon stroja krát čas, takže kratší čas znamená menej CO₂, za cenu väčšieho opotrebenia nástroja.</li>
+  </ul>
+
+  <h3>7.4 Prahové hodnoty: kedy sa zmení počet prechodov</h3>
+  <p>Každý posuvník interaktívneho modelu sme prešli v 4000 bodoch a zmeny optimálneho <i>n</i> spresnili bisekciou (ostatné parametre na základných hodnotách):</p>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>Parameter</th><th>Rozsah</th><th>Zmena optimálneho <i>n</i></th><th>Príčina</th></tr></thead>
+    <tbody>
+      <tr><td>prídavok <i>d</i><sub>t</sub></td><td>2 – 10 mm</td><td>1 → 2 pri 5.000 mm, 2 → 3 pri 8.000 mm</td><td>menšie <i>n</i> sa stane neprípustným: <span class="m"><i>n</i> · 3 + 2 &lt; <i>d</i><sub>t</sub></span></td></tr>
+      <tr><td>max. hĺbka hrubovania</td><td>1.5 – 5 mm</td><td>3 → 2 pri 2.000 mm</td><td>pod 2 mm sa 6 mm nedá odobrať dvoma prechodmi</td></tr>
+      <tr><td>cena CO₂ <i>w</i></td><td>0 – 2000 $/kg</td><td>2 → 3 pri ≈ 1288 $/kg</td><td>skutočný kompromis, <i>n</i> = 2 je stále prípustné</td></tr>
+      <tr><td>ostatných 12 parametrov</td><td>rozsahy posuvníkov</td><td>bez zmeny, <i>n</i> = 2</td><td>–</td></tr>
+    </tbody></table></div>
+  <p class="note">Pri nákladoch sa počet prechodov mení <b>len vtedy, keď menšie <i>n</i> prestane byť prípustné</b>. Dôvodom je, že každý prechod ide po celej dĺžke obrobku a pridá vedľajší čas, kým hlbší rez stojí relatívne málo (exponent hĺbky v Taylorovom vzťahu r = 0.75 je malý). Pri emisiách je to inak: pri <i>n</i> = 3 je dokončovací rez len 0.5 mm, rezný výkon dokončovania klesne z 3.72 na 1.52 kW a energia na kus z 0.1540 na 0.1524 kWh. Úspora 0.6 g CO₂ však stojí 0.808 $ (náklady 2.6632 → 3.4714 $), takže sa oplatí až pri cene približne 0.808 $ / 0.63 g, teda pri <i>w</i> ≈ 1288 $/kg. Takú cenu emisií nikto neplatí; ukazuje to, že pri tomto stroji sú náklady a emisie v súlade a najväčšiu úsporu CO₂ prinesie už malá cena, ktorá zvýši rezné rýchlosti.</p>
+  <details class="full"><summary>Celý skript turning_gamspy_scenarios.py</summary>
+  <div class="code"><span class="lang">python · turning_gamspy_scenarios.py</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="ts">r&quot;&quot;&quot;
+Multi-pass turning (MINLP) - GAMSPy, parametric version
+=======================================================
+Same model as turning_gamspy.py, but all data are GAMSPy Parameters.
+The model is built ONCE; for each scenario we only change parameter values
+and solve again. This shows how the optimal number of rough passes and the
+cutting conditions react to the machine, the tool and the part.
+
+An extra parameter w [$ / kg CO2] puts a price on emissions:
+    objective = UC + w * CO2          (w = 0 -&gt; pure unit cost)
+
+Run:  python turning_gamspy_scenarios.py
+&quot;&quot;&quot;</span>
+
+<span class="tk">import</span> math
+
+<span class="tk">import</span> gamspy <span class="tk">as</span> gp
+<span class="tk">from</span> gamspy <span class="tk">import</span> Container, Equation, Model, Parameter, Sense, Variable
+
+m = Container()
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 1: Parameters (input data) - base values</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+BASE = {
+    <span class="ts">&quot;D&quot;</span>: <span class="tn">50.0</span>, <span class="ts">&quot;L&quot;</span>: <span class="tn">300.0</span>, <span class="ts">&quot;dt&quot;</span>: <span class="tn">6.0</span>,      <span class="tc"># part [mm]</span>
+    <span class="ts">&quot;k0&quot;</span>: <span class="tn">0.5</span>, <span class="ts">&quot;kt&quot;</span>: <span class="tn">2.5</span>,                   <span class="tc"># rate [$/min], tool edge [$]</span>
+    <span class="ts">&quot;te&quot;</span>: <span class="tn">1.5</span>, <span class="ts">&quot;tc&quot;</span>: <span class="tn">0.75</span>,                  <span class="tc"># tool change, setup [min]</span>
+    <span class="ts">&quot;h1&quot;</span>: <span class="tn">7e-4</span>, <span class="ts">&quot;h2&quot;</span>: <span class="tn">0.3</span>,                  <span class="tc"># idle per pass = h1*L + h2 [min]</span>
+    <span class="ts">&quot;Fmax&quot;</span>: <span class="tn">200.0</span>, <span class="ts">&quot;Pmax&quot;</span>: <span class="tn">5.0</span>, <span class="ts">&quot;Qmax&quot;</span>: <span class="tn">1000.0</span>,   <span class="tc"># force, power, temperature</span>
+    <span class="ts">&quot;SRmax&quot;</span>: <span class="tn">10.0</span>, <span class="ts">&quot;Rn&quot;</span>: <span class="tn">1.2</span>,               <span class="tc"># roughness [um], nose radius [mm]</span>
+    <span class="ts">&quot;drmax&quot;</span>: <span class="tn">3.0</span>,                           <span class="tc"># max. rough depth of cut [mm]</span>
+    <span class="ts">&quot;P0&quot;</span>: <span class="tn">2.0</span>, <span class="ts">&quot;CEF&quot;</span>: <span class="tn">0.4</span>, <span class="ts">&quot;w&quot;</span>: <span class="tn">0.0</span>,        <span class="tc"># base power, CO2 factor, CO2 price</span>
+}
+par = {k: Parameter(m, k, records=v) <span class="tk">for</span> k, v <span class="tk">in</span> BASE.items()}
+D, L, dt = par[<span class="ts">&quot;D&quot;</span>], par[<span class="ts">&quot;L&quot;</span>], par[<span class="ts">&quot;dt&quot;</span>]
+C0, p, q, r = <span class="tn">6e11</span>, <span class="tn">5.0</span>, <span class="tn">1.75</span>, <span class="tn">0.75</span>         <span class="tc"># Taylor constants (fixed)</span>
+kf, mu, nu, eta = <span class="tn">108.0</span>, <span class="tn">0.75</span>, <span class="tn">0.95</span>, <span class="tn">0.85</span>
+kq, tau, phi, delta = <span class="tn">132.0</span>, <span class="tn">0.4</span>, <span class="tn">0.2</span>, <span class="tn">0.105</span>
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 2: Variables</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+n = Variable(m, <span class="ts">&quot;n&quot;</span>, type=<span class="ts">&quot;integer&quot;</span>)
+Vr = Variable(m, <span class="ts">&quot;Vr&quot;</span>, type=<span class="ts">&quot;positive&quot;</span>); fr = Variable(m, <span class="ts">&quot;fr&quot;</span>, type=<span class="ts">&quot;positive&quot;</span>)
+dr = Variable(m, <span class="ts">&quot;dr&quot;</span>, type=<span class="ts">&quot;positive&quot;</span>); Vs = Variable(m, <span class="ts">&quot;Vs&quot;</span>, type=<span class="ts">&quot;positive&quot;</span>)
+fs = Variable(m, <span class="ts">&quot;fs&quot;</span>, type=<span class="ts">&quot;positive&quot;</span>); ds = Variable(m, <span class="ts">&quot;ds&quot;</span>, type=<span class="ts">&quot;positive&quot;</span>)
+NMAX = <span class="tn">10</span>
+n.lo, n.up = <span class="tn">1</span>, NMAX
+<span class="tk">for</span> V <span class="tk">in</span> (Vr, Vs):
+    V.lo, V.up = <span class="tn">50</span>, <span class="tn">500</span>
+<span class="tk">for</span> f <span class="tk">in</span> (fr, fs):
+    f.lo, f.up = <span class="tn">0.1</span>, <span class="tn">0.9</span>
+dr.lo = <span class="tn">1.0</span>
+ds.lo, ds.up = <span class="tn">0.5</span>, <span class="tn">2.0</span>
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 3: Equations (identical to the base model, data as parameters)</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+force = <span class="tk">lambda</span> f, d: kf * f**mu * d**nu
+power = <span class="tk">lambda</span> V, f, d: force(f, d) * V / (<span class="tn">6120</span> * eta)
+temp = <span class="tk">lambda</span> V, f, d: kq * V**tau * f**phi * d**delta
+
+eqs = []
+<span class="tk">def</span> eq(name, expr):
+    e = Equation(m, name)
+    e[...] = expr
+    eqs.append(e)
+
+eq(<span class="ts">&quot;depth&quot;</span>, n * dr + ds == dt)
+eq(<span class="ts">&quot;drmx&quot;</span>, dr &lt;= par[<span class="ts">&quot;drmax&quot;</span>])
+eq(<span class="ts">&quot;F_r&quot;</span>, force(fr, dr) &lt;= par[<span class="ts">&quot;Fmax&quot;</span>]); eq(<span class="ts">&quot;F_s&quot;</span>, force(fs, ds) &lt;= par[<span class="ts">&quot;Fmax&quot;</span>])
+eq(<span class="ts">&quot;P_r&quot;</span>, power(Vr, fr, dr) &lt;= par[<span class="ts">&quot;Pmax&quot;</span>]); eq(<span class="ts">&quot;P_s&quot;</span>, power(Vs, fs, ds) &lt;= par[<span class="ts">&quot;Pmax&quot;</span>])
+eq(<span class="ts">&quot;Q_r&quot;</span>, temp(Vr, fr, dr) &lt;= par[<span class="ts">&quot;Qmax&quot;</span>]); eq(<span class="ts">&quot;Q_s&quot;</span>, temp(Vs, fs, ds) &lt;= par[<span class="ts">&quot;Qmax&quot;</span>])
+eq(<span class="ts">&quot;Ra&quot;</span>, <span class="tn">1000</span> * fs**<span class="tn">2</span> / (<span class="tn">8</span> * par[<span class="ts">&quot;Rn&quot;</span>]) &lt;= par[<span class="ts">&quot;SRmax&quot;</span>])
+eq(<span class="ts">&quot;lnkV&quot;</span>, Vs &gt;= Vr); eq(<span class="ts">&quot;lnkf&quot;</span>, fr &gt;= <span class="tn">2.5</span> * fs); eq(<span class="ts">&quot;lnkd&quot;</span>, dr &gt;= ds)
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 4: Objective with parameters: unit cost + w * CO2</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+t_r = math.pi * D * L / (<span class="tn">1000</span> * Vr * fr)
+t_s = math.pi * D * L / (<span class="tn">1000</span> * Vs * fs)
+UC = (par[<span class="ts">&quot;k0&quot;</span>] * (n * t_r + t_s)
+      + par[<span class="ts">&quot;k0&quot;</span>] * (par[<span class="ts">&quot;tc&quot;</span>] + (par[<span class="ts">&quot;h1&quot;</span>] * L + par[<span class="ts">&quot;h2&quot;</span>]) * (n + <span class="tn">1</span>))
+      + (par[<span class="ts">&quot;k0&quot;</span>] * par[<span class="ts">&quot;te&quot;</span>] + par[<span class="ts">&quot;kt&quot;</span>])
+      * (n * t_r * Vr**p * fr**q * dr**r + t_s * Vs**p * fs**q * ds**r) / C0)
+energy = ((par[<span class="ts">&quot;P0&quot;</span>] + power(Vr, fr, dr)) * n * t_r
+          + (par[<span class="ts">&quot;P0&quot;</span>] + power(Vs, fs, ds)) * t_s) / <span class="tn">60</span>        <span class="tc"># [kWh]</span>
+CO2 = par[<span class="ts">&quot;CEF&quot;</span>] * energy                                      <span class="tc"># [kg]</span>
+
+turning = Model(m, <span class="ts">&quot;turning&quot;</span>, equations=eqs, problem=<span class="ts">&quot;MINLP&quot;</span>,
+                sense=Sense.MIN, objective=UC + par[<span class="ts">&quot;w&quot;</span>] * CO2)
+
+SOLVER = <span class="ts">&quot;DICOPT&quot;</span> <span class="tk">if</span> <span class="ts">&quot;DICOPT&quot;</span> <span class="tk">in</span> gp.utils.getInstalledSolvers(m.system_directory) <span class="tk">else</span> <span class="ts">&quot;SBB&quot;</span>
+OPTS = gp.Options(relative_optimality_gap=<span class="tn">0</span>)
+
+<span class="tc"># DICOPT stopping rule:</span>
+<span class="tc">#   2 = default, stop as soon as the NLP subproblem gets worse (fast, heuristic)</span>
+<span class="tc">#   1 = stop only when the bounds cross (more iterations, more reliable)</span>
+DICOPT_STOP = <span class="tn">2</span>
+SOLVER_OPTS = {<span class="ts">&quot;stop&quot;</span>: DICOPT_STOP} <span class="tk">if</span> SOLVER == <span class="ts">&quot;DICOPT&quot;</span> <span class="tk">else</span> <span class="tk">None</span>
+START = (<span class="tn">100</span>, <span class="tn">0.5</span>, <span class="tn">150</span>, <span class="tn">0.25</span>, <span class="tn">1.0</span>)          <span class="tc"># Vr, fr, Vs, fs, ds</span>
+
+
+<span class="tk">def</span> kpi(P):
+    <span class="ts">&quot;&quot;&quot;Recompute cost parts, time, energy and CO2 of the current solution.&quot;&quot;&quot;</span>
+    k, V1, f1, d1, V2, f2, d2 = (x.toValue() <span class="tk">for</span> x <span class="tk">in</span> (n, Vr, fr, dr, Vs, fs, ds))
+    a = math.pi * P[<span class="ts">&quot;D&quot;</span>] * P[<span class="ts">&quot;L&quot;</span>] / <span class="tn">1000</span>
+    t1, t2 = a / (V1 * f1), a / (V2 * f2)
+    uc = (P[<span class="ts">&quot;k0&quot;</span>] * (k * t1 + t2) + P[<span class="ts">&quot;k0&quot;</span>] * (P[<span class="ts">&quot;tc&quot;</span>] + (P[<span class="ts">&quot;h1&quot;</span>] * P[<span class="ts">&quot;L&quot;</span>] + P[<span class="ts">&quot;h2&quot;</span>]) * (k + <span class="tn">1</span>))
+          + (P[<span class="ts">&quot;k0&quot;</span>] * P[<span class="ts">&quot;te&quot;</span>] + P[<span class="ts">&quot;kt&quot;</span>]) * (k * t1 * V1**p * f1**q * d1**r + t2 * V2**p * f2**q * d2**r) / C0)
+    pw = <span class="tk">lambda</span> V, f, d: kf * f**mu * d**nu * V / (<span class="tn">6120</span> * eta)
+    e = ((P[<span class="ts">&quot;P0&quot;</span>] + pw(V1, f1, d1)) * k * t1 + (P[<span class="ts">&quot;P0&quot;</span>] + pw(V2, f2, d2)) * t2) / <span class="tn">60</span>
+    <span class="tk">return</span> {<span class="ts">&quot;n&quot;</span>: <span class="tb">round</span>(k), <span class="ts">&quot;UC&quot;</span>: uc, <span class="ts">&quot;CO2&quot;</span>: P[<span class="ts">&quot;CEF&quot;</span>] * e, <span class="ts">&quot;time&quot;</span>: k * t1 + t2,
+            <span class="ts">&quot;Vr&quot;</span>: V1, <span class="ts">&quot;fr&quot;</span>: f1, <span class="ts">&quot;dr&quot;</span>: d1, <span class="ts">&quot;Vs&quot;</span>: V2, <span class="ts">&quot;fs&quot;</span>: f2, <span class="ts">&quot;ds&quot;</span>: d2}
+
+
+<span class="tk">def</span> solve_case(**changes):
+    <span class="ts">&quot;&quot;&quot;Set parameters (base values + changes), solve, return the results.&quot;&quot;&quot;</span>
+    P = {**BASE, **changes}
+    <span class="tk">for</span> name, value <span class="tk">in</span> P.items():
+        par[name].setRecords(value)
+    <span class="tk">for</span> v, s <span class="tk">in</span> <span class="tb">zip</span>((Vr, fr, Vs, fs, ds), START):
+        v.l = s
+    n.l = <span class="tn">2</span>
+    dr.l = (P[<span class="ts">&quot;dt&quot;</span>] - <span class="tn">1.0</span>) / <span class="tn">2</span>
+    turning.solve(solver=SOLVER, options=OPTS, solver_options=SOLVER_OPTS)
+    <span class="tk">if</span> turning.status.name <span class="tk">not</span> <span class="tk">in</span> (<span class="ts">&quot;OptimalGlobal&quot;</span>, <span class="ts">&quot;OptimalLocal&quot;</span>, <span class="ts">&quot;Integer&quot;</span>):
+        <span class="tk">return</span> <span class="tk">None</span>
+    <span class="tk">return</span> {**kpi(P), <span class="ts">&quot;obj&quot;</span>: turning.objective_value}
+
+
+<span class="tk">def</span> enumerate_all(starts=((<span class="tn">80</span>, <span class="tn">.5</span>, <span class="tn">120</span>, <span class="tn">.2</span>, <span class="tn">1.0</span>), (<span class="tn">150</span>, <span class="tn">.8</span>, <span class="tn">250</span>, <span class="tn">.3</span>, <span class="tn">.6</span>), (<span class="tn">60</span>, <span class="tn">.3</span>, <span class="tn">300</span>, <span class="tn">.15</span>, <span class="tn">1.5</span>)),
+                  verbose=<span class="tk">False</span>, **changes):
+    <span class="ts">&quot;&quot;&quot;Check: fix n = 1..NMAX and solve an NLP from several starting points.
+    The best of them is the reference optimum. One MINLP run can stop in a
+    local optimum (power-law constraints are nonconvex in V, f, d) or stop
+    too early (DICOPT stopping rule).&quot;&quot;&quot;</span>
+    P = {**BASE, **changes}
+    <span class="tk">for</span> name, value <span class="tk">in</span> P.items():
+        par[name].setRecords(value)
+    best, rows = <span class="tk">None</span>, []
+    <span class="tk">for</span> k <span class="tk">in</span> <span class="tb">range</span>(<span class="tn">1</span>, NMAX + <span class="tn">1</span>):
+        n.fx = k
+        res = <span class="tk">None</span>
+        <span class="tk">for</span> s <span class="tk">in</span> starts:
+            <span class="tk">for</span> v, val <span class="tk">in</span> <span class="tb">zip</span>((Vr, fr, Vs, fs, ds), s):
+                v.l = val
+            dr.l = <span class="tb">max</span>(<span class="tn">1.0</span>, (P[<span class="ts">&quot;dt&quot;</span>] - s[<span class="tn">4</span>]) / k)
+            turning.solve(solver=SOLVER, options=OPTS, solver_options=SOLVER_OPTS)
+            <span class="tk">if</span> turning.status.name <span class="tk">in</span> (<span class="ts">&quot;OptimalGlobal&quot;</span>, <span class="ts">&quot;OptimalLocal&quot;</span>, <span class="ts">&quot;Integer&quot;</span>):
+                <span class="tk">if</span> res <span class="tk">is</span> <span class="tk">None</span> <span class="tk">or</span> turning.objective_value &lt; res[<span class="ts">&quot;obj&quot;</span>] - <span class="tn">1e-9</span>:
+                    res = {**kpi(P), <span class="ts">&quot;obj&quot;</span>: turning.objective_value}
+        rows.append((k, res))
+        <span class="tk">if</span> res <span class="tk">and</span> (best <span class="tk">is</span> <span class="tk">None</span> <span class="tk">or</span> res[<span class="ts">&quot;obj&quot;</span>] &lt; best[<span class="ts">&quot;obj&quot;</span>] - <span class="tn">1e-9</span>):
+            best = res
+    n.lo, n.up = <span class="tn">1</span>, NMAX                    <span class="tc"># release n again</span>
+    <span class="tk">if</span> verbose:
+        <span class="tk">for</span> k, res <span class="tk">in</span> rows:
+            <span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">    n = </span>{k:<span class="ts">2d</span>}<span class="ts">: </span><span class="ts">&quot;</span> + (<span class="ts">f&quot;</span><span class="ts">UC = </span>{res[<span class="ts">&#x27;UC&#x27;</span>]:<span class="ts">.4f</span>}<span class="ts">  CO2 = </span>{res[<span class="ts">&#x27;CO2&#x27;</span>]:<span class="ts">.4f</span>}<span class="ts">  obj = </span>{res[<span class="ts">&#x27;obj&#x27;</span>]:<span class="ts">.4f</span>}<span class="ts">&quot;</span>
+                                        <span class="tk">if</span> res <span class="tk">else</span> <span class="ts">&quot;infeasible&quot;</span>))
+    <span class="tk">return</span> best
+
+
+<span class="tk">def</span> print_row(label, x):
+    <span class="tb">print</span>(<span class="ts">f&quot;</span>{label:<span class="ts">&lt;30</span>}<span class="ts"> n=</span>{x[<span class="ts">&#x27;n&#x27;</span>]:<span class="ts">&lt;2</span>}<span class="ts"> obj=</span>{x[<span class="ts">&#x27;obj&#x27;</span>]:<span class="ts">7.4f</span>}<span class="ts">  UC=</span>{x[<span class="ts">&#x27;UC&#x27;</span>]:<span class="ts">.4f</span>}<span class="ts">  CO2=</span>{x[<span class="ts">&#x27;CO2&#x27;</span>]:<span class="ts">.4f</span>}<span class="ts">&quot;</span>
+          <span class="ts">f&quot;</span><span class="ts">  Vr=</span>{x[<span class="ts">&#x27;Vr&#x27;</span>]:<span class="ts">6.1f</span>}<span class="ts"> fr=</span>{x[<span class="ts">&#x27;fr&#x27;</span>]:<span class="ts">.3f</span>}<span class="ts"> dr=</span>{x[<span class="ts">&#x27;dr&#x27;</span>]:<span class="ts">.3f</span>}<span class="ts">&quot;</span>
+          <span class="ts">f&quot;</span><span class="ts">  Vs=</span>{x[<span class="ts">&#x27;Vs&#x27;</span>]:<span class="ts">6.1f</span>}<span class="ts"> fs=</span>{x[<span class="ts">&#x27;fs&#x27;</span>]:<span class="ts">.3f</span>}<span class="ts"> ds=</span>{x[<span class="ts">&#x27;ds&#x27;</span>]:<span class="ts">.3f</span>}<span class="ts">&quot;</span>)
+
+
+<span class="tk">if</span> __name__ == <span class="ts">&quot;__main__&quot;</span>:
+    <span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">Solver: </span>{SOLVER}<span class="ts">, stop = </span>{DICOPT_STOP}<span class="ts">\n</span><span class="ts">&quot;</span>)
+
+    <span class="tc"># --- A) Individual scenarios: change any parameter here -----------------</span>
+    scenarios = {
+        <span class="ts">&quot;Base case&quot;</span>:                    {},
+        <span class="ts">&quot;Ex. 1a: dt = 9 mm&quot;</span>:            {<span class="ts">&quot;dt&quot;</span>: <span class="tn">9.0</span>},
+        <span class="ts">&quot;Ex. 1b: Pmax = 3 kW&quot;</span>:          {<span class="ts">&quot;Pmax&quot;</span>: <span class="tn">3.0</span>},
+        <span class="ts">&quot;Tool edge kt = 8 $&quot;</span>:           {<span class="ts">&quot;kt&quot;</span>: <span class="tn">8.0</span>},
+        <span class="ts">&quot;Rate k0 = 1.5 $/min&quot;</span>:          {<span class="ts">&quot;k0&quot;</span>: <span class="tn">1.5</span>},
+        <span class="ts">&quot;Roughness SRmax = 4 um&quot;</span>:       {<span class="ts">&quot;SRmax&quot;</span>: <span class="tn">4.0</span>},
+        <span class="ts">&quot;Fmax = 300 kgf&quot;</span>:               {<span class="ts">&quot;Fmax&quot;</span>: <span class="tn">300.0</span>},
+        <span class="ts">&quot;drmax = 2 mm&quot;</span>:                 {<span class="ts">&quot;drmax&quot;</span>: <span class="tn">2.0</span>},
+        <span class="ts">&quot;CO2 price w = 50 $/kg&quot;</span>:        {<span class="ts">&quot;w&quot;</span>: <span class="tn">50.0</span>},
+        <span class="ts">&quot;CO2 price w = 200 $/kg&quot;</span>:       {<span class="ts">&quot;w&quot;</span>: <span class="tn">200.0</span>},
+        <span class="ts">&quot;CO2 price w = 600 $/kg&quot;</span>:       {<span class="ts">&quot;w&quot;</span>: <span class="tn">600.0</span>},
+        <span class="ts">&quot;CO2 price w = 2000 $/kg&quot;</span>:      {<span class="ts">&quot;w&quot;</span>: <span class="tn">2000.0</span>},
+    }
+    <span class="tk">for</span> label, changes <span class="tk">in</span> scenarios.items():
+        res = solve_case(**changes)
+        g = enumerate_all(**changes)
+        <span class="tk">if</span> res <span class="tk">is</span> <span class="tk">None</span>:
+            <span class="tb">print</span>(<span class="ts">f&quot;</span>{label:<span class="ts">&lt;30</span>}<span class="ts"> solver failed</span><span class="ts">&quot;</span>)
+            print_row(<span class="ts">&quot;  -&gt; enumeration&quot;</span>, g)
+            <span class="tk">continue</span>
+        print_row(label, res)
+        <span class="tk">if</span> g[<span class="ts">&quot;obj&quot;</span>] &lt; res[<span class="ts">&quot;obj&quot;</span>] - <span class="tn">1e-4</span>:
+            print_row(<span class="ts">&quot;  !! global (enumeration)&quot;</span>, g)
+
+    <span class="tc"># --- B) Base case: best cost for every fixed n ----------------------------</span>
+    <span class="tb">print</span>(<span class="ts">&quot;\nBase case, every n:&quot;</span>)
+    enumerate_all(verbose=<span class="tk">True</span>)
+
+    <span class="tc"># --- C) Sweep: one parameter changed step by step -----------------------</span>
+    <span class="tk">def</span> sweep(name, values):
+        <span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">\nSweep of </span>{name}<span class="ts">:</span><span class="ts">&quot;</span>)
+        last = <span class="tk">None</span>
+        <span class="tk">for</span> v <span class="tk">in</span> values:
+            g = enumerate_all(**{name: v})
+            print_row(<span class="ts">f&quot;</span><span class="ts">  </span>{name}<span class="ts"> = </span>{v:<span class="ts">g</span>}<span class="ts">&quot;</span>, g)
+            <span class="tk">if</span> last <span class="tk">is</span> <span class="tk">not</span> <span class="tk">None</span> <span class="tk">and</span> g[<span class="ts">&quot;n&quot;</span>] != last:
+                <span class="tb">print</span>(<span class="ts">&quot;   &lt;-- number of passes changes&quot;</span>)
+            last = g[<span class="ts">&quot;n&quot;</span>]
+
+    sweep(<span class="ts">&quot;dt&quot;</span>, [<span class="tn">3</span>, <span class="tn">4</span>, <span class="tn">5</span>, <span class="tn">6</span>, <span class="tn">7</span>, <span class="tn">8</span>, <span class="tn">9</span>, <span class="tn">10</span>])
+    sweep(<span class="ts">&quot;w&quot;</span>, [<span class="tn">0</span>, <span class="tn">250</span>, <span class="tn">500</span>, <span class="tn">1000</span>, <span class="tn">1250</span>, <span class="tn">1300</span>, <span class="tn">1500</span>, <span class="tn">2000</span>])</code></pre></div>
+  </details>
+</section>
+
+
+<section class="band ia">
+  <h2 id="interaktivne">8 Interaktívny model</h2>
+  <p class="mute">Model z kapitol 4 až 7 na vyskúšanie. Posuvníky sú priamo v kartách polotovaru, prechodov, nástroja, stroja a emisií. Výpočet prejde všetky n = 1 až 10 a pre každé presne optimalizuje rezné podmienky (pri pevnom n a hĺbke dokončovania je úloha v logaritmoch premenných konvexná), takže zobrazené riešenie je vždy globálne optimum; zhoda s GAMSPy bola overená na 4 desatinné miesta. Farebná karta nástroja alebo stroja znamená, že jej obmedzenie je v optime aktívne. Jednotky: rozmery v mm, rýchlosť v m/min, posuv v mm/ot, čas v min, náklady v $/kus, CO₂ v g/kus.</p>
+  <div class="verdict">
+    <div><div class="mute">Optimálny plán</div><div class="big" id="vPlan">–</div></div>
+    <div><div class="mute">Náklady na kus [$]</div><div class="big" id="vUC">–</div></div>
+    <div><div class="mute">CO₂ na kus [g]</div><div class="big" id="vCO">–</div></div>
+    <div class="btns" id="pre"></div>
+  </div>
+  <div id="strip" aria-label="Prierez prídavku rozdelený na prechody"><svg id="strips"></svg></div>
+
+  <div id="flow">
+    <svg id="wires" aria-hidden="true"></svg>
+    <div class="u on" id="cP"><header><b>Polotovar</b><small id="tP"></small></header><div class="bd">
+      <div data-sl="D"></div><div data-sl="L"></div><div data-sl="dt"></div>
+      <div class="fx"><div><span>priemer po obrobení</span><span><b id="xDf"></b> mm</span></div>
+      <div><span>vedľajšie časy</span><span id="kP"></span></div></div></div></div>
+
+    <div class="u on" id="cR"><header><b>Hrubovanie × n</b><small id="tR"></small></header><div class="bd">
+      <div class="eq">n · d<sub>r</sub> + d<sub>s</sub> = d<sub>t</sub>, n celé</div>
+      <div class="chips" id="chips"></div>
+      <div data-sl="drmax"></div>
+      <div class="fx"><div><span>V · f · d</span><span><b id="xR"></b></span></div>
+      <div><span>trvanlivosť T</span><span id="xTr"></span></div>
+      <div><span>čas n prechodov</span><span id="xtR"></span></div>
+      <div><span>náklady</span><span id="kR"></span></div></div></div></div>
+
+    <div class="u on" id="cF"><header><b>Dokončovanie</b><small id="tF"></small></header><div class="bd">
+      <div class="eq">Ra = f² / (8 r<sub>ε</sub>) ≤ Ra<sub>max</sub></div>
+      <div data-sl="SRmax"></div><div data-sl="Rn"></div>
+      <div class="fx"><div><span>V · f · d</span><span><b id="xF"></b></span></div>
+      <div><span>Ra</span><span id="xRa"></span></div>
+      <div><span>trvanlivosť T</span><span id="xTs"></span></div>
+      <div><span>čas prechodu</span><span id="xtF"></span></div>
+      <div><span>náklady</span><span id="kF"></span></div></div></div></div>
+
+    <div class="u on" id="cD"><header><b>Hotový diel</b><small id="tD"></small></header><div class="bd">
+      <div class="fx" style="border:0;margin:0;padding:0"><div><span>čas rezania</span><span id="xtt"></span></div>
+      <div><span>vedľajší čas</span><span id="xti"></span></div>
+      <div><span>energia</span><span id="xE"></span></div>
+      <div><span>náklady na kus</span><span><b id="xUC"></b></span></div>
+      <div><span>účelová funkcia</span><span id="xObj"></span></div></div></div></div>
+
+    <div id="res"></div>
+
+    <div class="u" id="cT"><header><b>Nástroj</b><small id="tT"></small></header><div class="bd">
+      <div data-sl="kt"></div><div data-sl="te"></div><div data-sl="Fmax"></div><div data-sl="Qmax"></div>
+      <div class="fx"><div><span>sila hrub. / dok. [kgf]</span><span><b id="xFo"></b></span></div>
+      <div><span>teplota hrub. / dok. [°C]</span><span><b id="xQ"></b></span></div>
+      <div><span>britov na kus</span><span id="xEd"></span></div></div></div></div>
+
+    <div class="u" id="cM"><header><b>Stroj</b><small id="tM"></small></header><div class="bd">
+      <div data-sl="k0"></div><div data-sl="Pmax"></div><div data-sl="P0"></div>
+      <div class="fx"><div><span>výkon hrub. / dok. [kW]</span><span><b id="xPw"></b></span></div>
+      <div><span>strojný čas</span><span id="kM"></span></div></div></div></div>
+
+    <div class="u" id="cE"><header><b>Emisie CO₂</b><small id="tE"></small></header><div class="bd">
+      <div data-sl="CEF"></div><div data-sl="w"></div>
+      <div class="fx"><div><span>CO₂ na kus</span><span><b id="xCO"></b></span></div>
+      <div><span>w · CO₂</span><span id="kE"></span></div></div></div></div>
+  </div>
+</section>
+
+<section class="band ia two">
+  <div><h3 class="h2like">Rozpis nákladov</h3><p class="mute">Optimálny plán, v $/kus.</p><div class="bars" id="bars"></div></div>
+  <div><h3 class="h2like">Všetky počty prechodov</h3><p class="mute">Pre každé n najlepšie rezné podmienky; d v mm, V v m/min, f v mm/ot, čas v min.</p>
+    <div class="scroll"><table><thead><tr><th class="n">n</th><th class="n">d<sub>r</sub></th><th class="n">d<sub>s</sub></th><th class="n">V<sub>r</sub></th><th class="n">f<sub>r</sub></th><th class="n">V<sub>s</sub></th><th class="n">f<sub>s</sub></th><th class="n">čas</th><th class="n">CO₂ [g]</th><th class="n">náklady</th><th class="n">účel. f.</th></tr></thead><tbody id="tb"></tbody></table></div></div>
+</section>
+
+<section class="band ia">
+  <h3 class="h2like">Kedy sa zmení počet prechodov</h3>
+  <p class="mute">Účelová funkcia (náklady + w · CO₂) pre každé n v závislosti od jedného parametra; ostatné ostávajú podľa posuvníkov. Hrubá čiara je najlepšie n, zvislá čiara aktuálna hodnota. Graf sa počíta postupne (400 bodov) po pustení posuvníka.</p>
+  <label for="sw" class="mute">Meniť parameter:</label> <select id="sw"></select>
+  <div class="fig"><svg id="ch" aria-label="Graf účelovej funkcie pre rôzne n"></svg></div>
+  <div class="legend" id="lg"></div>
+  <ul class="switch" id="sp"></ul>
+</section>
+
+<section class="band txt" id="cvicenia">
+  <h2>9 Cvičenia</h2>
+  <p>Cvičenia 1 a 3 sa dajú riešiť v interaktívnom modeli (kapitola 8), ostatné v GAMSPy. Kód z riešení sa vkladá do skriptu <code>turning_gamspy.py</code> na miesto uvedené v hlavičke bloku. Riešenia sú skryté pod každou úlohou.</p>
+
+  <div class="ex"><h3>Cvičenie 1: iný diel a slabší stroj</h3>
+  <p>a) Koľko prechodov a aké náklady dostanete, ak prídavok vzrastie na <i>d</i><sub>t</sub> = 9 mm?<br>b) Čo sa zmení, ak má stroj výkon vretena len 3 kW? Ktorá karta zdrojov sa zafarbí a prečo?</p>
+  <details><summary>Riešenie</summary>
+  <p>a) <b><i>n</i> = 3</b>, náklady <b>2.9868 $/kus</b>. Hrubovacia hĺbka 2.333 mm, dokončovacia 2.0 mm (horná hranica). Dvoma prechodmi sa 9 mm odobrať nedá (najviac 2 · 3 + 2 = 8 mm). Posuv pri hrubovaní klesne na 0.778 mm/ot, lebo pri hĺbke 2.333 mm by plný posuv prekročil reznú silu.</p>
+  <p>b) <b><i>n</i> = 2</b>, náklady <b>2.4130 $/kus</b>. Zafarbí sa karta <b>Stroj</b>: rezný výkon hrubovania je presne 3.00 kW, takže rýchlosť hrubovania klesne zo 109.9 na 80.9 m/min. Trvanlivosť hrubovacieho nástroja už nie je 26 min, ale 123.4 min: rýchlosť nedosiahne ekonomickú hodnotu, lebo ju zastaví výkon. Optimum presunie čo najviac prídavku do dokončovania (<i>d</i><sub>s</sub> = 2.0 mm, <i>d</i><sub>r</sub> = 2.0 mm), kde výkon ešte stačí.</p></details></div>
+
+  <div class="ex"><h3>Cvičenie 2: minimálna trvanlivosť nástroja</h3>
+  <p>Dielňa chce, aby brit vydržal aspoň <i>T</i><sub>min</sub> = 40 min (menej výmen, stabilnejší proces). Doplňte do modelu obmedzenie <span class="m"><i>T</i> ≥ <i>T</i><sub>min</sub></span> pre oba druhy prechodov. Koľko to stojí?</p>
+  <details><summary>Nápoveda a riešenie</summary>
+  <p>Podmienku <span class="m"><i>C</i><sub>0</sub> / (<i>V</i><sup>p</sup> <i>f</i><sup>q</sup> <i>d</i><sup>r</sup>) ≥ <i>T</i><sub>min</sub></span> je lepšie zapísať bez zlomku s premennými v menovateli:</p>
+  <div class="code"><span class="lang">doplniť pred krok 4</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tc"># Minimum tool life: one cutting edge must last at least Tmin minutes</span>
+<span class="tc"># T = C0 / (V^p f^q d^r) &gt;= Tmin   &lt;=&gt;   V^p f^q d^r &lt;= C0 / Tmin</span>
+Tmin = <span class="tn">40.0</span>
+Tl_r = Equation(m, <span class="ts">&quot;Tl_r&quot;</span>, description=<span class="ts">&quot;tool life, rough &gt;= Tmin&quot;</span>)
+Tl_r[...] = Vr**p * fr**q * dr**r &lt;= C0 / Tmin
+Tl_s = Equation(m, <span class="ts">&quot;Tl_s&quot;</span>, description=<span class="ts">&quot;tool life, finish &gt;= Tmin&quot;</span>)
+Tl_s[...] = Vs**p * fs**q * ds**r &lt;= C0 / Tmin</code></pre></div>
+  <p>Výsledok: <i>n</i> = 2, náklady <b>2.3366 $/kus</b> (o 0.016 $ viac), rýchlosti klesnú na 100.8 a 149.1 m/min a obe trvanlivosti sú presne 40.0 min. Posuvy a hĺbky sa nezmenia. Prečo tak málo: v okolí ekonomickej trvanlivosti je funkcia nákladov <b>plochá</b>, mierne pomalšie rezanie predĺži strojný čas, ale skoro rovnako ušetrí na nástroji (strojný čas 1.0293 $ namiesto 0.9443 $, nástroj 0.1673 $ namiesto 0.2361 $).</p></details></div>
+
+  <div class="ex"><h3>Cvičenie 3: prahové hodnoty</h3>
+  <p>V interaktívnom modeli nájdite: a) pri akých prídavkoch <i>d</i><sub>t</sub> sa mení optimálny počet prechodov, b) pri akej maximálnej hĺbke hrubovania, c) pri akej cene emisií <i>w</i>. Prečo sú prahy a) a b) „okrúhle“ čísla?</p>
+  <details><summary>Riešenie</summary>
+  <p>a) <i>d</i><sub>t</sub> = 5.000 mm (1 → 2) a 8.000 mm (2 → 3), b) max. hĺbka hrubovania 2.000 mm (pod ňou <i>n</i> = 3), c) <i>w</i> ≈ 1288 $/kg (2 → 3). Prahy a) a b) sú presne tam, kde menší počet prechodov prestane byť prípustný: <span class="m"><i>n</i> · <i>d</i><sub>r,max</sub> + <i>d</i><sub>s,max</sub> = <i>d</i><sub>t</sub></span>, napríklad 1 · 3 + 2 = 5 a 2 · 3 + 2 = 8. Kým je menšie <i>n</i> prípustné, je aj lacnejšie. Prah c) je skutočný kompromis medzi nákladmi a emisiami (kapitola 7.4). V grafe kapitoly 8 vyberte daný parameter; prah je vypísaný pod grafom.</p></details></div>
+
+  <div class="ex"><h3>Cvičenie 4: logaritmický zápis obmedzení</h3>
+  <p>Zapíšte obmedzenie reznej sily (2) v logaritmoch. Zmení sa výsledok? Prečo je tento zápis výhodný?</p>
+  <details><summary>Riešenie</summary>
+  <p>Logaritmus je rastúca funkcia, takže <span class="m"><i>k</i><sub>f</sub> <i>f</i><sup>μ</sup> <i>d</i><sup>ν</sup> ≤ <i>F</i><sub>max</sub></span> platí práve vtedy, keď <span class="m">ln <i>k</i><sub>f</sub> + μ ln <i>f</i> + ν ln <i>d</i> ≤ ln <i>F</i><sub>max</sub></span>.</p>
+  <div class="code"><span class="lang">doplniť pred krok 3 (prepíše rovnice F_r a F_s)</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tc"># The same force limits written in logarithms: linear in ln f and ln d</span>
+F_r[...] = math.log(kf) + mu * gp.math.log(fr) + nu * gp.math.log(dr) &lt;= math.log(Fmax)
+F_s[...] = math.log(kf) + mu * gp.math.log(fs) + nu * gp.math.log(ds) &lt;= math.log(Fmax)</code></pre></div>
+  <p>Výsledok sa nezmení (<i>n</i> = 2, 2.3204 $). V premenných ln <i>f</i>, ln <i>d</i> je to <b>lineárna</b> nerovnosť; rovnako sa dajú prepísať výkon, teplota aj drsnosť. Ak sa celý model prepíše do premenných <span class="m"><i>x</i> = ln <i>V</i>, <i>y</i> = ln <i>f</i>, <i>z</i> = ln <i>d</i></span>, všetky ohraničenia (2)–(6) sú lineárne a náklady sú súčtom exponenciál lineárnych funkcií, teda konvexné. Pri pevnom <i>n</i> a <i>d</i><sub>s</sub> je potom úloha konvexná a každé lokálne optimum je globálne. Na tom stojí presný riešič v interaktívnom modeli.</p></details></div>
+
+  <div class="ex"><h3>Cvičenie 5: binárne premenné namiesto súčinu n · d<sub>r</sub></h3>
+  <p>Nahraďte celočíselnú premennú <i>n</i> binárnymi premennými <i>y</i><sub>k</sub> („<i>n</i> = <i>k</i>“) a súčin <span class="m"><i>n</i> · <i>d</i><sub>r</sub></span> presným lineárnym zápisom.</p>
+  <details><summary>Nápoveda a riešenie</summary>
+  <p>Zaveďte <span class="m"><i>z</i><sub>k</sub> = <i>d</i><sub>r</sub> · <i>y</i><sub>k</sub></span>. Ak <i>y</i><sub>k</sub> = 0, musí byť <i>z</i><sub>k</sub> = 0 (big-M <span class="m"><i>z</i><sub>k</sub> ≤ <i>d</i><sub>r,max</sub> <i>y</i><sub>k</sub></span>); keďže práve jedno <i>y</i><sub>k</sub> je 1, súčet <span class="m">Σ <i>z</i><sub>k</sub> = <i>d</i><sub>r</sub></span> vynúti <i>z</i><sub>k</sub> = <i>d</i><sub>r</sub> pre zvolené <i>k</i>. Potom <span class="m"><i>n</i> · <i>d</i><sub>r</sub> = Σ <i>k</i> · <i>z</i><sub>k</sub></span>, čo je lineárne.</p>
+  <div class="code"><span class="lang">doplniť pred krok 3</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tc"># Integer n written with binaries y[k] (n = k) and the product n * dr made linear</span>
+<span class="tk">from</span> gamspy <span class="tk">import</span> Parameter, Set, Sum
+
+k = Set(m, <span class="ts">&quot;k&quot;</span>, records=[<span class="tb">str</span>(i) <span class="tk">for</span> i <span class="tk">in</span> <span class="tb">range</span>(<span class="tn">1</span>, <span class="tn">11</span>)])
+kv = Parameter(m, <span class="ts">&quot;kv&quot;</span>, domain=k, records=[(<span class="tb">str</span>(i), i) <span class="tk">for</span> i <span class="tk">in</span> <span class="tb">range</span>(<span class="tn">1</span>, <span class="tn">11</span>)])
+y = Variable(m, <span class="ts">&quot;y&quot;</span>, type=<span class="ts">&quot;binary&quot;</span>, domain=k)    <span class="tc"># y[k] = 1  &lt;=&gt;  n = k</span>
+z = Variable(m, <span class="ts">&quot;z&quot;</span>, type=<span class="ts">&quot;positive&quot;</span>, domain=k)  <span class="tc"># z[k] = dr * y[k]</span>
+
+one = Equation(m, <span class="ts">&quot;one&quot;</span>, description=<span class="ts">&quot;exactly one value of n&quot;</span>)
+one[...] = Sum(k, y[k]) == <span class="tn">1</span>
+nlink = Equation(m, <span class="ts">&quot;nlink&quot;</span>, description=<span class="ts">&quot;n from the binaries&quot;</span>)
+nlink[...] = n == Sum(k, kv[k] * y[k])
+zup = Equation(m, <span class="ts">&quot;zup&quot;</span>, domain=k, description=<span class="ts">&quot;z[k] = 0 when y[k] = 0&quot;</span>)
+zup[k] = z[k] &lt;= dr.up * y[k]
+zsum = Equation(m, <span class="ts">&quot;zsum&quot;</span>, description=<span class="ts">&quot;z[k] sum to dr&quot;</span>)
+zsum[...] = Sum(k, z[k]) == dr
+depth[...] = Sum(k, kv[k] * z[k]) + ds == dt     <span class="tc"># linear instead of n * dr</span></code></pre></div>
+  <p>Výsledok je rovnaký (<i>n</i> = 2, 2.3204 $). Bilancia (1) je teraz lineárna a celočíselné rozhodnutie nesú binárne premenné, ktoré vystupujú len lineárne. Takto sa zapisujú aj zložitejšie postupy, napríklad keď má každý počet prechodov iný nástroj alebo iný vedľajší čas.</p></details></div>
+
+  <div class="ex"><h3>Cvičenie 6: náklady verzus emisie</h3>
+  <p>Nájdite plán s najmenšími emisiami CO₂ na kus. Potom minimalizujte náklady pri hornom limite na CO₂, ktorý postupne sprísňujte od emisií nákladového optima po minimum (metóda ε-ohraničenia).</p>
+  <details><summary>Riešenie</summary>
+  <div class="code"><span class="lang">doplniť na koniec skriptu</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tc"># Second objective: CO2 per piece [kg], then cost with a CO2 cap (epsilon-constraint)</span>
+<span class="tk">from</span> gamspy <span class="tk">import</span> Parameter
+
+co2 = CEF * ((P0 + power(Vr, fr, dr)) * n * t_r + (P0 + power(Vs, fs, ds)) * t_s) / <span class="tn">60</span>
+eqs = [e <span class="tk">for</span> e <span class="tk">in</span> m.getEquations() <span class="tk">if</span> <span class="ts">&quot;objective&quot;</span> <span class="tk">not</span> <span class="tk">in</span> e.name]   <span class="tc"># constraints only</span>
+
+
+<span class="tk">def</span> best_over_n(model):
+    <span class="ts">&quot;&quot;&quot;Fix n = 1..10, solve each NLP, keep the best (reference optimum).&quot;&quot;&quot;</span>
+    best = <span class="tk">None</span>
+    <span class="tk">for</span> k <span class="tk">in</span> <span class="tb">range</span>(<span class="tn">1</span>, <span class="tn">11</span>):
+        n.fx = k
+        Vr.l, fr.l, dr.l, Vs.l, fs.l, ds.l = <span class="tn">100</span>, <span class="tn">0.5</span>, <span class="tb">max</span>(<span class="tn">1.0</span>, (dt - <span class="tn">1</span>) / k), <span class="tn">150</span>, <span class="tn">0.25</span>, <span class="tn">1.0</span>
+        model.solve(solver=<span class="ts">&quot;SBB&quot;</span>)                 <span class="tc"># n is fixed, so SBB solves one NLP</span>
+        <span class="tk">if</span> model.status.name <span class="tk">in</span> (<span class="ts">&quot;OptimalLocal&quot;</span>, <span class="ts">&quot;OptimalGlobal&quot;</span>, <span class="ts">&quot;Integer&quot;</span>) <span class="tk">and</span> (best <span class="tk">is</span> <span class="tk">None</span> <span class="tk">or</span> model.objective_value &lt; best[<span class="tn">1</span>] - <span class="tn">1e-9</span>):
+            best = (k, model.objective_value, UC_value())
+    n.lo, n.up = <span class="tn">1</span>, <span class="tn">10</span>
+    <span class="tk">return</span> best
+
+
+<span class="tk">def</span> UC_value():
+    v = [x.toValue() <span class="tk">for</span> x <span class="tk">in</span> (n, Vr, fr, dr, Vs, fs, ds)]
+    a = math.pi * D * L / <span class="tn">1000</span>
+    t1, t2 = a / (v[<span class="tn">1</span>] * v[<span class="tn">2</span>]), a / (v[<span class="tn">4</span>] * v[<span class="tn">5</span>])
+    <span class="tk">return</span> (k0 * (v[<span class="tn">0</span>] * t1 + t2) + k0 * (tc + (h1 * L + h2) * (v[<span class="tn">0</span>] + <span class="tn">1</span>))
+            + (k0 * te + kt) * (v[<span class="tn">0</span>] * t1 * v[<span class="tn">1</span>]**p * v[<span class="tn">2</span>]**q * v[<span class="tn">3</span>]**r + t2 * v[<span class="tn">4</span>]**p * v[<span class="tn">5</span>]**q * v[<span class="tn">6</span>]**r) / C0)
+
+
+green = Model(m, <span class="ts">&quot;green&quot;</span>, equations=eqs, problem=<span class="ts">&quot;MINLP&quot;</span>, sense=Sense.MIN, objective=co2)
+kmin, co2min, uc_at = best_over_n(green)
+n.fx = kmin                                       <span class="tc"># solve the best n again to show it</span>
+Vr.l, fr.l, dr.l, Vs.l, fs.l, ds.l = <span class="tn">100</span>, <span class="tn">0.5</span>, <span class="tb">max</span>(<span class="tn">1.0</span>, (dt - <span class="tn">1</span>) / kmin), <span class="tn">150</span>, <span class="tn">0.25</span>, <span class="tn">1.0</span>
+green.solve(solver=<span class="ts">&quot;SBB&quot;</span>)
+n.lo, n.up = <span class="tn">1</span>, <span class="tn">10</span>
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">\nMin CO2: n = </span>{kmin}<span class="ts">, CO2 = </span>{co2min:<span class="ts">.4f</span>}<span class="ts"> kg, UC = </span>{uc_at:<span class="ts">.4f</span>}<span class="ts"> $</span><span class="ts">&quot;</span>)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">  rough V=</span>{Vr.toValue():<span class="ts">.1f</span>}<span class="ts"> f=</span>{fr.toValue():<span class="ts">.3f</span>}<span class="ts"> d=</span>{dr.toValue():<span class="ts">.3f</span>}<span class="ts">&quot;</span>
+      <span class="ts">f&quot;</span><span class="ts"> | finish V=</span>{Vs.toValue():<span class="ts">.1f</span>}<span class="ts"> f=</span>{fs.toValue():<span class="ts">.3f</span>}<span class="ts"> d=</span>{ds.toValue():<span class="ts">.3f</span>}<span class="ts">&quot;</span>)
+
+cap = Parameter(m, <span class="ts">&quot;cap&quot;</span>, records=<span class="tn">1.0</span>)
+e_cap = Equation(m, <span class="ts">&quot;e_cap&quot;</span>, description=<span class="ts">&quot;CO2 cap&quot;</span>)
+e_cap[...] = co2 &lt;= cap
+capped = Model(m, <span class="ts">&quot;capped&quot;</span>, equations=eqs + [e_cap], problem=<span class="ts">&quot;MINLP&quot;</span>, sense=Sense.MIN, objective=UC)
+co2_cost = <span class="tn">0.0676</span>                                  <span class="tc"># CO2 of the cost optimum (Step 5)</span>
+<span class="tb">print</span>(<span class="ts">&quot;Cost vs CO2 (epsilon-constraint):&quot;</span>)
+<span class="tk">for</span> frac <span class="tk">in</span> (<span class="tn">1.0</span>, <span class="tn">0.75</span>, <span class="tn">0.5</span>, <span class="tn">0.25</span>, <span class="tn">0.0</span>):
+    cap.setRecords(co2min + frac * (co2_cost - co2min))
+    kk, uc, _ = best_over_n(capped)
+    <span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">  CO2 &lt;= </span>{co2min + frac * (co2_cost - co2min):<span class="ts">.4f</span>}<span class="ts"> kg:  n = </span>{kk}<span class="ts">  UC = </span>{uc:<span class="ts">.4f</span>}<span class="ts"> $</span><span class="ts">&quot;</span>)</code></pre></div>
+  <p>Najmenšie emisie má plán s <b><i>n</i> = 3</b>: 61.0 g CO₂ na kus, ale náklady 3.4714 $ (rýchlosti 142.0 a 340.4 m/min, dokončovací rez len 0.5 mm, obe rýchlosti na limite teploty). Kompromisná krivka:</p>
+  <div class="scroll"><table class="data">
+    <thead><tr><th class="n">Limit CO₂ [kg]</th><th class="n"><i>n</i></th><th class="n">Náklady [$]</th></tr></thead>
+    <tbody>
+      <tr><td class="n">0.0676</td><td class="n">2</td><td class="n">2.3204</td></tr>
+      <tr><td class="n">0.0659</td><td class="n">2</td><td class="n">2.3329</td></tr>
+      <tr><td class="n">0.0643</td><td class="n">2</td><td class="n">2.3772</td></tr>
+      <tr><td class="n">0.0626</td><td class="n">2</td><td class="n">2.4893</td></tr>
+      <tr><td class="n">0.0610</td><td class="n">3</td><td class="n">3.4714</td></tr>
+    </tbody></table></div>
+  <p>Prvé zníženie emisií je lacné, posledné veľmi drahé. Pri najprísnejšom limite optimum skočí na <i>n</i> = 3 a náklady vzrastú o takmer jeden dolár. Celočíselná premenná robí z kompromisnej krivky <b>nespojitú</b> krivku: medzi plánmi s 2 a 3 prechodmi neexistuje „polovičný“ plán.</p></details></div>
+</section>
+
+<section class="band txt" id="zhrnutie">
+  <h2>10 Zhrnutie</h2>
+  <ul>
+    <li>Voľba počtu prechodov a rezných podmienok je úloha <b>MINLP</b>: počet hrubovacích prechodov je celé číslo, rýchlosť, posuv a hĺbka rezu sú spojité, a trvanlivosť, sila, výkon aj teplota sú mocninové funkcie.</li>
+    <li>Náklady na kus vznikajú zo <b>strojného času</b>, <b>vedľajších časov</b> a <b>nástroja</b>. Ak rýchlosť nenarazí na limit, optimum dáva <b>ekonomickú trvanlivosť</b> <span class="m"><i>T</i>* = (p − 1)(<i>t</i><sub>e</sub> + <i>k</i><sub>t</sub>/<i>k</i><sub>0</sub>)</span>.</li>
+    <li>Každý prechod ide po celej dĺžke a pridá vedľajší čas, preto je pri nákladoch najlepší <b>najmenší prípustný počet prechodov</b>. S cenou emisií to už nemusí platiť.</li>
+    <li>DICOPT a SBB zaručujú globálne optimum len pre konvexné úlohy. Pri cene CO₂ 600 $/kg vrátil DICOPT s prísnejším kritériom zastavenia horší plán. Výsledok treba <b>overiť</b>: prepočtom všetkých hodnôt celočíselnej premennej, viacerými štartovacími bodmi, konvexnou (logaritmickou) formuláciou alebo globálnym riešičom.</li>
+    <li>Pridaním <b>energie a CO₂</b> sa z úlohy stáva viackriteriálna optimalizácia. Váhová metóda a metóda ε-ohraničenia ukážu kompromis a skoky v celočíselnom rozhodnutí.</li>
+    <li><b>GAMSPy</b> spája modelovací jazyk GAMS s Pythonom: model sa zapíše raz, dáta sa menia cez parametre a výsledky sa dajú overovať a kresliť v cykloch.</li>
+  </ul>
+  <h3>Literatúra a zdroje</h3>
+  <ul class="refs">
+    <li>Shin, Y. C., Joo, Y. S. (1992). Optimization of machining conditions with practical constraints. <i>International Journal of Production Research</i>, 30(12), 2907–2919. doi:10.1080/00207549208948198</li>
+    <li>Chen, M.-C., Tsai, D.-M. (1996). A simulated annealing approach for optimization of multi-pass turning operations. <i>International Journal of Production Research</i>, 34(10), 2803–2825. doi:10.1080/00207549608905060</li>
+    <li>Pujiyanto, E., Rosyidi, C. N., Hisjam, M., Liquddanu, E. (2022). Sustainable multi-objective optimization of a machining parameter model for multi-pass turning processes. <i>Cogent Engineering</i>, 9(1), 2108154. doi:10.1080/23311916.2022.2108154</li>
+    <li>Duran, M. A., Grossmann, I. E. (1986). An outer-approximation algorithm for a class of mixed-integer nonlinear programs. <i>Mathematical Programming</i>, 36, 307–339.</li>
+    <li>Dokumentácia GAMSPy: <a href="https://gamspy.readthedocs.io/">gamspy.readthedocs.io</a></li>
+    <li>Dokumentácia riešiča DICOPT: <a href="https://www.gams.com/latest/docs/S_DICOPT.html">gams.com/latest/docs/S_DICOPT.html</a></li>
+  </ul>
+</section>
+</main>
+
+
+<script>
+{
+/* --- exact solver: for fixed n and ds the problem is convex in log V, log f (posynomial cost,
+       constraints linear in logs); for fixed f the best V has a closed form --- */
+const K_={C0:6e11,p:5,q:1.75,r:0.75,kf:108,mu:0.75,nu:0.95,eta:0.85,kq:132,tau:0.4,phi:0.2,dl:0.105,
+  Vlo:50,Vup:500,flo:0.1,fup:0.9,drlo:1.0,dslo:0.5,dsup:2.0,NMAX:10};
+const GR=(Math.sqrt(5)-1)/2;
+const PREC={f:44,ds:34,G:20};   /* golden iterations on log f, on ds, grid points on ds */
+function gold(fn,a,b,it){let c=b-GR*(b-a),d=a+GR*(b-a),fc=fn(c),fd=fn(d);
+  for(let i=0;i<it;i++){if(fc<fd){b=d;d=c;fd=fc;c=b-GR*(b-a);fc=fn(c)}else{a=c;c=d;fc=fd;d=a+GR*(b-a);fd=fn(d)}}
+  return fc<fd?c:d}
+/* data of one pass type for given f, d: cost = A/V + B V^(p-1) + Cc, V in [Vlo, Vhi] */
+function coef(f,d,c,p,a){const k=K_,wc=p.w*p.CEF;
+  return{A:c*a/f*(p.k0+wc*p.P0/60),B:c*(p.k0*p.te+p.kt)*a*f**(k.q-1)*d**k.r/k.C0,
+    Cc:c*wc/60*k.kf*f**(k.mu-1)*d**k.nu*a/(6120*k.eta),
+    Vhi:Math.min(k.Vup,p.Pmax*6120*k.eta/(k.kf*f**k.mu*d**k.nu),(p.Qmax/(k.kq*f**k.phi*d**k.dl))**(1/k.tau))}}
+const vstar=(A,B,lo,hi)=>Math.min(hi,Math.max(lo,(A/((K_.p-1)*B))**(1/K_.p)));
+const pcost=(o,V)=>o.A/V+o.B*V**(K_.p-1)+o.Cc;
+function fmax(d,p,fin){const k=K_;let m=Math.min(k.fup,(p.Fmax/(k.kf*d**k.nu))**(1/k.mu),
+  (p.Pmax*6120*k.eta/(k.Vlo*k.kf*d**k.nu))**(1/k.mu),(p.Qmax/(k.kq*k.Vlo**k.tau*d**k.dl))**(1/k.phi));
+  if(fin)m=Math.min(m,Math.sqrt(8*p.Rn*p.SRmax/1000));return m}
+/* best (V,f) of one pass alone: golden section on log f */
+function single(d,c,p,a,fin){const fm=fmax(d,p,fin);if(fm<K_.flo)return null;
+  const g=lf=>{const o=coef(Math.exp(lf),d,c,p,a);return pcost(o,vstar(o.A,o.B,K_.Vlo,o.Vhi))};
+  const lf=fm-K_.flo<1e-12?Math.log(fm):gold(g,Math.log(K_.flo),Math.log(fm),PREC.f),f=Math.exp(lf),o=coef(f,d,c,p,a),V=vstar(o.A,o.B,K_.Vlo,o.Vhi);
+  return{f,V,cost:pcost(o,V)}}
+/* both passes with the links Vs >= Vr, fr >= 2.5 fs (fixed dr, ds) */
+function pair(dr,ds,n,p,a){
+  const R=single(dr,n,p,a,false),F=single(ds,1,p,a,true);if(!R||!F)return null;
+  if(F.V>=R.V-1e-9&&R.f>=2.5*F.f-1e-12)return{fr:R.f,Vr:R.V,fs:F.f,Vs:F.V,cost:R.cost+F.cost};
+  const fmr=fmax(dr,p,false),fms=fmax(ds,p,true),flr=Math.max(K_.flo,2.5*K_.flo);if(fmr<flr)return null;
+  const joint=(fr,fs)=>{const o1=coef(fr,dr,n,p,a),o2=coef(fs,ds,1,p,a);let V1=vstar(o1.A,o1.B,K_.Vlo,o1.Vhi),V2=vstar(o2.A,o2.B,K_.Vlo,o2.Vhi);
+    if(V2<V1){V1=V2=vstar(o1.A+o2.A,o1.B+o2.B,K_.Vlo,Math.min(o1.Vhi,o2.Vhi))}return{V1,V2,cost:pcost(o1,V1)+pcost(o2,V2)}};
+  if(F.V>=R.V-1e-9){        /* only the feed link is violated -> it is active: fr = 2.5 fs */
+    const hi=Math.min(fms,fmr/2.5);if(hi<K_.flo)return null;
+    const fs=hi-K_.flo<1e-12?hi:Math.exp(gold(l=>joint(2.5*Math.exp(l),Math.exp(l)).cost,Math.log(K_.flo),Math.log(hi),PREC.f)),j=joint(2.5*fs,fs);
+    return{fr:2.5*fs,Vr:j.V1,fs,Vs:j.V2,cost:j.cost}}
+  const inner=fr=>{const hi=Math.min(fms,fr/2.5);if(hi<K_.flo)return null;
+    const lfs=hi-K_.flo<1e-12?Math.log(hi):gold(l=>joint(fr,Math.exp(l)).cost,Math.log(K_.flo),Math.log(hi),PREC.f-8);return Math.exp(lfs)};
+  const outer=lfr=>{const fr=Math.exp(lfr),fs=inner(fr);return fs==null?1e9:joint(fr,fs).cost};
+  const fr=Math.exp(gold(outer,Math.log(flr),Math.log(fmr),PREC.f-8)),fs=inner(fr);if(fs==null)return null;
+  const j=joint(fr,fs);return{fr,Vr:j.V1,fs,Vs:j.V2,cost:j.cost}}
+/* fixed number of rough passes n: 1-D search over the finish depth ds */
+function solveN(n,p){
+  const a=Math.PI*p.D*p.L/1000,idle=p.k0*(p.tc+(p.h1*p.L+p.h2)*(n+1));
+  const lo=Math.max(K_.dslo,p.dt-n*p.drmax),hi=Math.min(K_.dsup,p.dt/(n+1),p.dt-n*K_.drlo);
+  const bad={n,ok:false,obj:Infinity};if(hi<lo-1e-12)return bad;
+  const ev=ds=>{const x=pair((p.dt-ds)/n,ds,n,p,a);return x?x.cost:Infinity};
+  let ds;if(hi-lo<1e-9)ds=lo;else{const G=PREC.G;let bi=0,bv=Infinity;const xs=[];
+    for(let i=0;i<=G;i++){const x=lo+(hi-lo)*i/G;xs.push(x);const v=ev(x);if(v<bv){bv=v;bi=i}}
+    if(!isFinite(bv))return bad;
+    ds=gold(ev,xs[Math.max(0,bi-1)],xs[Math.min(G,bi+1)],PREC.ds);if(ev(ds)>bv)ds=xs[bi]}
+  const dr=(p.dt-ds)/n,x=pair(dr,ds,n,p,a);if(!x)return bad;
+  return detail(n,dr,ds,x,p,a,idle)}
+function detail(n,dr,ds,x,p,a,idle){const k=K_;
+  const T=(V,f,d)=>k.C0/(V**k.p*f**k.q*d**k.r),F=(f,d)=>k.kf*f**k.mu*d**k.nu,P=(V,f,d)=>F(f,d)*V/(6120*k.eta),Q=(V,f,d)=>k.kq*V**k.tau*f**k.phi*d**k.dl;
+  const t1=a/(x.Vr*x.fr),t2=a/(x.Vs*x.fs),Tr=T(x.Vr,x.fr,dr),Ts=T(x.Vs,x.fs,ds);
+  const cut=p.k0*(n*t1+t2),tool=(p.k0*p.te+p.kt)*(n*t1/Tr+t2/Ts),UC=cut+idle+tool;
+  const Pr=P(x.Vr,x.fr,dr),Ps=P(x.Vs,x.fs,ds),E=((p.P0+Pr)*n*t1+(p.P0+Ps)*t2)/60,co2=p.CEF*E;
+  return{n,ok:true,dr,ds,Vr:x.Vr,fr:x.fr,Vs:x.Vs,fs:x.fs,t1,t2,time:n*t1+t2,Tr,Ts,cut,idle,tool,UC,E,co2,obj:UC+p.w*co2,
+    Fr:F(x.fr,dr),Fs:F(x.fs,ds),Pr,Ps,Qr:Q(x.Vr,x.fr,dr),Qs:Q(x.Vs,x.fs,ds),Ra:1000*x.fs**2/(8*p.Rn)}}
+function withPrec(q,fn){const o={...PREC};Object.assign(PREC,q);try{return fn()}finally{Object.assign(PREC,o)}}
+const solveAll=p=>{const out=[];for(let n=1;n<=K_.NMAX;n++)out.push(solveN(n,p));return out};
+const best=R=>R.reduce((a,b)=>b.obj<a.obj-1e-12?b:a);
+
+const P=[
+ {k:'D',l:'priemer D',u:'mm',v:50,min:20,max:150,st:1,dg:0},
+ {k:'L',l:'dĺžka L',u:'mm',v:300,min:100,max:600,st:10,dg:0},
+ {k:'dt',l:'prídavok dt',u:'mm',v:6,min:2,max:10,st:0.1,dg:1},
+ {k:'drmax',l:'max. hĺbka rezu',u:'mm',v:3,min:1.5,max:5,st:0.1,dg:1},
+ {k:'SRmax',l:'max. drsnosť Ra',u:'µm',v:10,min:2,max:20,st:0.5,dg:1},
+ {k:'Rn',l:'polomer špičky',u:'mm',v:1.2,min:0.4,max:2,st:0.1,dg:1},
+ {k:'kt',l:'cena britu',u:'$',v:2.5,min:0.5,max:10,st:0.1,dg:1},
+ {k:'te',l:'výmena nástroja',u:'min',v:1.5,min:0.2,max:5,st:0.1,dg:1},
+ {k:'Fmax',l:'max. rezná sila',u:'kgf',v:200,min:100,max:400,st:5,dg:0},
+ {k:'Qmax',l:'max. teplota',u:'°C',v:1000,min:800,max:1300,st:10,dg:0},
+ {k:'k0',l:'sadzba stroja',u:'$/min',v:0.5,min:0.1,max:2,st:0.05,dg:2},
+ {k:'Pmax',l:'výkon vretena',u:'kW',v:5,min:2,max:15,st:0.5,dg:1},
+ {k:'P0',l:'príkon naprázdno',u:'kW',v:2,min:0.5,max:5,st:0.1,dg:1},
+ {k:'CEF',l:'emisný faktor',u:'kg/kWh',v:0.4,min:0,max:1,st:0.05,dg:2},
+ {k:'w',l:'cena CO₂ w',u:'$/kg',v:0,min:0,max:2000,st:10,dg:0}];
+const FIX={tc:0.75,h1:7e-4,h2:0.3};
+const base={...Object.fromEntries(P.map(p=>[p.k,p.v])),...FIX};
+const PRE={'Základ':{},'Cvičenie 1a: dt = 9':{dt:9},'Cvičenie 1b: Pmax = 3':{Pmax:3},'Cena CO₂ 600':{w:600},'Cena CO₂ 2000':{w:2000}};
+const TXT={computing:'počítam…',
+  sw:(x,pp,a,b)=>`<li>pri <b>${pp.l} ≈ ${x.toFixed(pp.dg+2)}</b> sa optimum mení z <b>${a?'n = '+a:'neprípustné'}</b> na <b>${b?'n = '+b:'neprípustné'}</b></li>`,
+  nosw:n=>n?`V celom rozsahu ostáva optimálne <b>n = ${n}</b>.`:'V celom rozsahu je úloha neprípustná.'};
+let S={...base};
+try{const s=JSON.parse(localStorage.getItem('turning'));if(s)S={...base,...s}}catch(e){}
+const $=id=>document.getElementById(id);
+const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const f2=x=>x.toFixed(2),f3=x=>x.toFixed(3),f4=x=>x.toFixed(4);
+const pl=n=>n===1?'1 hrubovací':n<5?n+' hrubovacie':n+' hrubovacích';
+
+/* --- sliders placed inside the cards --- */
+document.querySelectorAll('[data-sl]').forEach(d=>{const p=P.find(q=>q.k===d.dataset.sl);d.className='sl';
+  d.innerHTML=`<div class="slh"><label for="s_${p.k}">${p.l}</label><output id="o_${p.k}"></output></div><input type="range" id="s_${p.k}" min="${p.min}" max="${p.max}" step="${p.st}">`});
+let tmr=null;const later=()=>{clearTimeout(tmr);tmr=setTimeout(draw,250)};
+for(const p of P){const el=$('s_'+p.k);el.value=S[p.k];el.addEventListener('input',()=>{S[p.k]=+el.value;update(false);later()})}
+$('pre').innerHTML=Object.keys(PRE).map(k=>`<button data-pre="${k}">${k}</button>`).join('');
+$('pre').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{S={...base,...PRE[b.dataset.pre]};
+  for(const p of P)$('s_'+p.k).value=S[p.k];update(true)}));
+const sw=$('sw');sw.innerHTML=P.map(p=>`<option value="${p.k}">${p.l}</option>`).join('');
+sw.value='dt';sw.addEventListener('change',draw);
+
+/* --- cross-section of the stock: n rough layers + finish layer --- */
+function strip(b){const sv=$('strips'),W=sv.clientWidth;if(!W)return;
+  if(!b.ok){sv.innerHTML=`<text x="0" y="36" font-size="15" fill="${css('--bad')}">neprípustné</text>`;return}
+  const X=x=>x/S.dt*(W-2)+1;let s='',x=0;
+  for(let i=0;i<b.n;i++){s+=`<rect x="${X(x)}" y="6" width="${X(b.dr)-1-2}" height="34" rx="3" fill="${css('--c2')}" opacity="${0.55+0.45*(i%2)}"/>`;
+    if(X(b.dr)>70)s+=`<text x="${X(x+b.dr/2)}" y="28" text-anchor="middle" font-size="13" fill="${css('--bg')}">hrub. ${i+1}: ${f3(b.dr)}</text>`;x+=b.dr}
+  s+=`<rect x="${X(x)}" y="6" width="${X(b.ds)-1-2}" height="34" rx="3" fill="${css('--c3')}"/>`;
+  if(X(b.ds)>60)s+=`<text x="${X(x+b.ds/2)}" y="28" text-anchor="middle" font-size="13" fill="${css('--bg')}">dok.: ${f3(b.ds)}</text>`;
+  if(W>=560)s+=`<text x="1" y="58" font-size="12" fill="${css('--mute')}">povrch polotovaru Ø ${S.D}</text>`;
+  s+=`<text x="${W-1}" y="58" text-anchor="end" font-size="12" fill="${css('--mute')}">hotový povrch Ø ${f2(S.D-2*S.dt)} · prídavok ${S.dt.toFixed(1)} mm</text>`;
+  sv.innerHTML=s}
+
+/* --- wires between the cards (wide layout only) --- */
+const flow=$('flow'),wires=$('wires');
+function wire(){
+  if(getComputedStyle(wires).display==='none')return;
+  const fr=flow.getBoundingClientRect(),q=id=>{const r=$(id).getBoundingClientRect();
+    return{l:r.left-fr.left,r:r.right-fr.left,t:r.top-fr.top,b:r.bottom-fr.top,cx:(r.left+r.right)/2-fr.left,cy:(r.top+r.bottom)/2-fr.top}};
+  const A=q('cP'),R=q('cR'),F=q('cF'),Dd=q('cD'),T=q('cT'),M=q('cM'),E=q('cE');
+  const cols={a:'--ca',c2:'--c2',c3:'--c3',c4:'--c4',buy:'--buy',co2:'--co2',off:'--off'};
+  let s='<defs>'+Object.entries(cols).map(([k,v])=>`<marker id="m_${k}" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="15" markerHeight="15" orient="auto"><path d="M0 0L10 5L0 10z" fill="${css(v)}"/></marker>`).join('')+'</defs>';
+  const W=(d,on,k,w)=>{const c=on?k:'off';s+=`<path d="${d}" fill="none" stroke="${css(cols[c])}" stroke-width="${on?w:2}" ${on?'':'stroke-dasharray="6 6"'} stroke-linejoin="round" marker-end="url(#m_${c})"/>`};
+  const g1=(A.r+R.l)/2,g2=(R.r+F.l)/2,g3=(F.r+Dd.l)/2,y=Math.max(A.cy,R.cy,F.cy,Dd.cy);
+  const h=(a,b,g,k)=>W(`M${a.r} ${a.cy} H${g} V${b.cy} H${b.l-2}`,true,k,6);
+  h(A,R,g1,'a');h(R,F,g2,'c2');h(F,Dd,g3,'c3');
+  W(`M${T.cx-20} ${T.t} V${R.b+2}`,B0.tA,'c4',4);W(`M${T.r} ${T.cy} H${g2} V${F.b+30} H${F.cx-20} V${F.b+2}`,B0.tA,'c4',4);
+  W(`M${M.cx+20} ${M.t} V${F.b+2}`,B0.mA,'buy',4);
+  W(`M${E.cx} ${E.t} V${Dd.b+2}`,B0.eA,'co2',4);
+  wires.innerHTML=s}
+
+/* --- update everything --- */
+let R0,B0={};
+function update(full){
+  try{localStorage.setItem('turning',JSON.stringify(S))}catch(e){}
+  for(const p of P)$('o_'+p.k).textContent=(+S[p.k]).toFixed(p.dg)+(p.u?' '+p.u:'');
+  R0=solveAll(S);const b=best(R0),ok=b.ok;
+  $('vPlan').textContent=ok?`${pl(b.n)} + 1 dokončovací`:'neprípustné';
+  $('vUC').textContent=ok?f4(b.UC):'–';$('vCO').textContent=ok?(b.co2*1000).toFixed(1):'–';
+  strip(b);
+  $('chips').innerHTML=R0.map(r=>`<span class="${r.ok?(r===b?'bx':'ok'):'no'}" title="${r.ok?f4(r.obj):'neprípustné'}">${r.n}</span>`).join('');
+  const act=(x,m)=>x>=m*(1-1e-4);
+  const tA=ok&&(act(b.Fr,S.Fmax)||act(b.Fs,S.Fmax)||act(b.Qr,S.Qmax)||act(b.Qs,S.Qmax)),mA=ok&&(act(b.Pr,S.Pmax)||act(b.Ps,S.Pmax)),eA=S.w>0&&S.CEF>0;
+  B0={tA,mA,eA};
+  $('cT').classList.toggle('on',tA);$('cM').classList.toggle('on',mA);$('cE').classList.toggle('on',eA);
+  const lim=[];if(ok){if(act(b.Fr,S.Fmax)||act(b.Fs,S.Fmax))lim.push('sila');if(act(b.Qr,S.Qmax)||act(b.Qs,S.Qmax))lim.push('teplota')}
+  $('tT').textContent=tA?'obmedzuje: '+lim.join(', '):'neobmedzuje';$('tM').textContent=mA?'obmedzuje: výkon':'rezerva výkonu';
+  $('tE').textContent=eA?'v účelovej funkcii':'len sledované';
+  $('tP').textContent=`dt = ${S.dt.toFixed(1)} mm`;$('tR').textContent=ok?`n = ${b.n}`:'–';$('tF').textContent='1 prechod';$('tD').textContent=ok?'hotovo':'nedá sa';
+  const t=(id,s)=>$(id).textContent=s;
+  if(ok){t('xDf',f2(S.D-2*S.dt));t('kP',f4(b.idle)+' $');
+    t('xR',`${b.Vr.toFixed(1)} · ${f3(b.fr)} · ${f3(b.dr)}`);t('xTr',b.Tr.toFixed(1)+' min');t('xtR',f3(b.n*b.t1)+' min');
+    t('kR',f4(S.k0*b.n*b.t1+(S.k0*S.te+S.kt)*b.n*b.t1/b.Tr)+' $');
+    t('xF',`${b.Vs.toFixed(1)} · ${f3(b.fs)} · ${f3(b.ds)}`);t('xRa',f2(b.Ra)+' µm');t('xTs',b.Ts.toFixed(1)+' min');t('xtF',f3(b.t2)+' min');
+    t('kF',f4(S.k0*b.t2+(S.k0*S.te+S.kt)*b.t2/b.Ts)+' $');
+    t('xtt',f3(b.time)+' min');t('xti',f3(S.tc+(S.h1*S.L+S.h2)*(b.n+1))+' min');t('xE',f4(b.E)+' kWh');t('xUC',f4(b.UC)+' $');t('xObj',f4(b.obj));
+    t('xFo',`${b.Fr.toFixed(0)} / ${b.Fs.toFixed(0)}`);t('xQ',`${b.Qr.toFixed(0)} / ${b.Qs.toFixed(0)}`);t('xEd',f4(b.n*b.t1/b.Tr+b.t2/b.Ts));
+    t('xPw',`${f2(b.Pr)} / ${f2(b.Ps)}`);t('kM',f4(b.cut)+' $');t('xCO',(b.co2*1000).toFixed(1)+' g');t('kE',f4(S.w*b.co2)+' $')}
+  $('res').innerHTML=ok?`Ťažké rámy: prechody. Spodný rad: zdroje. Farebný zdroj = jeho obmedzenie je v optime aktívne.`:'';
+  const items=ok?[['strojný čas',b.cut,'--buy'],['vedľajšie časy',b.idle,'--ca'],['nástroj',b.tool,'--c4']].concat(S.w>0?[['w · CO₂',S.w*b.co2,'--co2']]:[]):[];
+  const mx=Math.max(1e-9,...items.map(i=>i[1]));
+  $('bars').innerHTML=items.map(([l,x,c])=>`<div><span>${l}</span><span><i style="width:${x/mx*100}%;background:${css(c)}"></i></span><span>${f4(x)}</span></div>`).join('')
+    +(ok?`<div class="tot"><span>${S.w>0?'účelová funkcia':'náklady na kus'}</span><span></span><span>${f4(b.obj)}</span></div>`:'');
+  $('tb').innerHTML=R0.map(r=>r.ok?`<tr class="${r===b?'best':''}"><td class="n">${r.n}</td><td class="n">${f3(r.dr)}</td><td class="n">${f3(r.ds)}</td><td class="n">${r.Vr.toFixed(1)}</td><td class="n">${f3(r.fr)}</td><td class="n">${r.Vs.toFixed(1)}</td><td class="n">${f3(r.fs)}</td><td class="n">${f3(r.time)}</td><td class="n">${(r.co2*1000).toFixed(1)}</td><td class="n">${f4(r.UC)}</td><td class="n">${f4(r.obj)}</td></tr>`
+    :`<tr class="inf"><td class="n">${r.n}</td><td colspan="10">neprípustné (prídavok sa nedá rozdeliť v rámci hraníc a limitov)</td></tr>`).join('');
+  wire();if(full)draw();
+}
+/* --- sweep chart: objective of every n over one parameter, computed in chunks --- */
+const NCOL=['--ca','--c2','--c3','--buy','--bad','--c4','--c5','--c6','--mute','--c1'];
+const svg=document.getElementById('ch');let job=0,SW=null;
+function draw(){
+  const my=++job,k=sw.value,pp=P.find(p=>p.k===k),N=400,xs=[],ys=[];
+  for(let i=0;i<=N;i++)xs.push(pp.min+(pp.max-pp.min)*i/N);
+  const S0={...S};let i=0;$('sp').innerHTML=`<li class="mute">${TXT.computing}</li>`;
+  const step=()=>{if(my!==job)return;const t0=performance.now();
+    while(i<=N&&performance.now()-t0<24){ys.push(withPrec({f:36,ds:26,G:16},()=>solveAll({...S0,[k]:xs[i]}).map(r=>r.obj)));i++}
+    render(pp,xs.slice(0,ys.length),ys,S0,k);if(i<=N)setTimeout(step,0);else finish(pp,xs,ys,S0,k)};
+  step()}
+function render(pp,xs,ys,S0,k){
+  const W=svg.clientWidth,H=svg.clientHeight,nar=W<520,L=nar?40:56,Rm=12,T=14,B=nar?36:44;
+  if(!W||!H)return;
+  const fin=ys.flat().filter(isFinite);if(!fin.length){svg.innerHTML='';return}
+  const bi=ys.map(r=>{let m=-1;r.forEach((v,j)=>{if(isFinite(v)&&(m<0||v<r[m]-1e-12))m=j});return m});
+  const env=ys.map((r,i)=>bi[i]>=0?r[bi[i]]:Infinity).filter(isFinite);
+  let lo=Math.min(...env),hi=Math.max(...env);const span=Math.max(hi-lo,1e-6);hi+=span*0.9;lo-=span*0.08;
+  const X=x=>L+(x-pp.min)/(pp.max-pp.min)*(W-L-Rm),Y=y=>T+(hi-Math.min(Math.max(y,lo),hi))/(hi-lo)*(H-T-B);
+  const M=css('--mute'),ln=css('--line');let s='';
+  const st=(hi-lo)/(nar?4:6),p10=10**Math.floor(Math.log10(st)),stp=[1,2,5,10].map(m=>m*p10).find(m=>m>=st);
+  for(let y=Math.ceil(lo/stp)*stp;y<=hi;y+=stp)s+=`<line x1="${L}" x2="${W-Rm}" y1="${Y(y)}" y2="${Y(y)}" stroke="${ln}"/><text x="${L-6}" y="${Y(y)+4}" text-anchor="end" font-size="12" fill="${M}">${+y.toFixed(3)}</text>`;
+  const xt=nar?4:8;for(let i=0;i<=xt;i++){const x=pp.min+(pp.max-pp.min)*i/xt;s+=`<text x="${X(x)}" y="${H-B+18}" text-anchor="middle" font-size="12" fill="${M}">${+x.toFixed(2)}</text>`}
+  s+=`<text x="${(L+W-Rm)/2}" y="${H-4}" text-anchor="middle" font-size="13" fill="${M}">${pp.l} ${pp.u?'['+pp.u+']':''}</text>`;
+  const nN=ys[0].length,used=new Set();
+  for(let j=0;j<nN;j++){let seg='';const segs=[];
+    xs.forEach((x,i)=>{const v=ys[i][j];if(isFinite(v)&&v<=hi){seg+=X(x)+','+Y(v)+' ';used.add(j)}else if(seg){segs.push(seg);seg=''}});if(seg)segs.push(seg);
+    segs.forEach(g=>s+=`<polyline fill="none" stroke="${css(NCOL[j])}" stroke-width="1.5" opacity=".6" points="${g}"/>`)}
+  let seg='',cur=-2;const flush=()=>{if(seg&&cur>=0)s+=`<polyline fill="none" stroke="${css(NCOL[cur])}" stroke-width="4.5" stroke-linejoin="round" points="${seg}"/>`};
+  xs.forEach((x,i)=>{const j=bi[i];if(j!==cur){flush();seg=j>=0&&i>0&&isFinite(ys[i-1][j])?X(xs[i-1])+','+Y(ys[i-1][j])+' ':'';cur=j}if(j>=0)seg+=X(x)+','+Y(ys[i][j])+' '});flush();
+  s+=`<line x1="${X(S0[k])}" x2="${X(S0[k])}" y1="${T}" y2="${H-B}" stroke="${css('--ink')}" stroke-dasharray="4 4"/>`;
+  svg.innerHTML=s;
+  $('lg').innerHTML=[...used].sort((a,b)=>a-b).map(j=>`<span><i style="background:${css(NCOL[j])}"></i>n = ${j+1}</span>`).join('');
+  SW={bi};}
+function finish(pp,xs,ys,S0,k){
+  const {bi}=SW,sp=[],bn=x=>{const b=best(solveAll({...S0,[k]:x}));return b.ok?b.n:0};
+  for(let i=1;i<xs.length;i++)if(bi[i]!==bi[i-1]){let a=xs[i-1],b=xs[i];const na=bn(a),nb=bn(b);
+    for(let t=0;t<30;t++){const m=(a+b)/2;bn(m)===na?a=m:b=m}
+    sp.push(TXT.sw((a+b)/2,pp,na,nb))}
+  $('sp').innerHTML=sp.length?sp.join(''):`<li>${TXT.nosw(bi[0]>=0?bi[0]+1:0)}</li>`}
+
+const ro=new ResizeObserver(()=>{draw();strip(best(R0))});ro.observe(svg);
+const rw=new ResizeObserver(wire);rw.observe(flow);
+new MutationObserver(()=>update(true)).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+update(false);
+}
+</script>
+<script>
+{document.querySelectorAll('.copy').forEach(b=>b.addEventListener('click',()=>{
+  const t=b.parentElement.querySelector('pre').textContent;
+  const done=ok=>{b.textContent=ok?'Skopírované':'Označte a skopírujte';setTimeout(()=>b.textContent='Kopírovať',1600)};
+  try{navigator.clipboard.writeText(t).then(()=>done(true),()=>{sel(b);done(false)})}catch(e){sel(b);done(false)}
+}));
+function sel(b){const r=document.createRange();r.selectNodeContents(b.parentElement.querySelector('pre'));const s=getSelection();s.removeAllRanges();s.addRange(r)}}
+</script>
+</body>
+</html>

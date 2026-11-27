@@ -1,0 +1,1239 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Optimálny výber procesov – MINLP v GAMSPy</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Sans+Condensed:wght@600&family=STIX+Two+Text:ital@0;1&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm engineering worksheet, a teaching tool that answers "which plant do I build?"
+   IDEA: a live process flowsheet (PFD); every unit carries its own cost dials
+   PICTURE: the superstructure itself, large — chosen units in colour, idle units grey and dashed
+   COLOUR and TYPE: white sheet, deep ink; A violet, II teal, III blue, I ink, purchased B orange; IBM Plex
+   LAYOUT: verdict, then the full-width flowsheet with sliders inside the units, then variants, then the sweep chart */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0d1820);--panel:light-dark(#f2f5f7,#15232d);--ink:light-dark(#0b2233,#e6eef3);
+--mute:light-dark(#66788a,#8a9ba7);--line:light-dark(#d5dde3,#2a3a46);--off:light-dark(#b9c3cb,#3d4d59);
+--ca:light-dark(#6c4fd1,#a690ff);--c1:light-dark(#0b2233,#dbe7ef);--c2:light-dark(#0f8a7e,#35c2b2);--c3:light-dark(#2563c9,#6a9cf0);
+--buy:light-dark(#d9600f,#ff9152);--good:light-dark(#0f8a7e,#35c2b2);--bad:light-dark(#c2362b,#ff7a6e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,44px) max(3vw,14px);max-width:1480px;margin:0 auto}
+h1{font:600 clamp(28px,3.6vw,44px)/1.05 "IBM Plex Sans Condensed","IBM Plex Sans",sans-serif;margin:0 0 6px;text-wrap:balance}
+h2{font:600 24px/1.15 "IBM Plex Sans Condensed","IBM Plex Sans",sans-serif;margin:0 0 6px}
+p{margin:0 0 10px;max-width:75ch}.mute{color:var(--mute);font-size:14px}
+.verdict{display:flex;flex-wrap:wrap;gap:10px 32px;align-items:end;margin-top:14px}
+.big{font:600 clamp(28px,3.4vw,42px)/1.05 "IBM Plex Sans Condensed",sans-serif;white-space:nowrap}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
+button,select{font:500 15px "IBM Plex Sans",sans-serif;min-height:42px;padding:6px 14px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--ink)}:focus-visible{outline:3px solid var(--c3);outline-offset:2px}
+/* flowsheet */
+#flow{position:relative;display:grid;gap:22px 0;margin-top:18px;padding:26px 20px;border:1px solid var(--line);border-radius:8px;
+ grid-template-columns:minmax(0,.85fr) 44px minmax(0,1fr) 44px minmax(0,.85fr) 44px minmax(0,1fr) 44px minmax(0,.85fr)}
+#wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
+.u{position:relative;z-index:1;background:var(--bg);border:2px dashed var(--off);border-radius:8px;overflow:hidden;transition:border-color .25s}
+.u header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px;padding:9px 14px;background:var(--panel);color:var(--mute);transition:background .25s,color .25s}
+.u header b{white-space:nowrap;font:600 20px/1.1 "IBM Plex Sans Condensed",sans-serif}.u header small{font-size:13px;white-space:nowrap}
+.u .bd{padding:10px 14px 12px}
+.u.on{border-style:solid;border-color:var(--k)}
+#cI,#cII,#cIII{border-width:4px;border-radius:10px}.u.on header{background:var(--k);color:var(--bg)}
+.eq{font-size:14px;color:var(--mute);margin-bottom:6px}
+.sl{margin:4px 0 2px}.slh{display:flex;justify-content:space-between;gap:8px;font-size:14px}
+.slh output{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
+input[type=range]{width:100%;height:30px;margin:0;accent-color:var(--k,var(--c3))}
+.u:not(.on) input[type=range]{accent-color:var(--mute)}
+.fx{display:grid;gap:2px;margin-top:8px;padding-top:8px;border-top:1px solid var(--line);font-size:14px}
+.fx div{display:flex;justify-content:space-between;gap:8px}.fx span:last-child{font-variant-numeric:tabular-nums;white-space:nowrap}
+.u.on .fx b{color:var(--k)}
+#cA{--k:var(--ca);grid-column:1;grid-row:1/4;align-self:center}
+#cII{--k:var(--c2);grid-column:3;grid-row:1}
+#cIII{--k:var(--c3);grid-column:3;grid-row:3}
+#cB{--k:var(--buy);grid-column:5;grid-row:1;align-self:center}
+#mix{grid-column:5;grid-row:1/4;justify-self:center;align-self:center;position:relative;z-index:1;display:flex;align-items:center;gap:8px;
+ padding:8px 14px;border:2px solid var(--ink);border-radius:999px;background:var(--bg);font-size:15px;white-space:nowrap}
+#mix i{width:12px;height:12px;border-radius:50%;background:var(--ink)}
+#cI{--k:var(--c1);grid-column:7;grid-row:1/4;align-self:center}
+#cC{--k:var(--c1);grid-column:9;grid-row:1/4;align-self:center}
+@media(max-width:1120px){#flow{grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding:14px}
+ #wires{display:none}#cA,#cII,#cIII,#cB,#mix,#cI,#cC{grid-column:auto;grid-row:auto;align-self:stretch}
+ #cA,#cB{grid-column:1/3}#mix{grid-column:1/3;justify-self:center}#cI{grid-column:1}#cC{grid-column:2}#flow{gap:14px}}
+@media(max-width:600px){#flow{grid-template-columns:minmax(0,1fr)}#cA,#mix,#cI,#cC{grid-column:1}}
+/* below */
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:32px;align-items:start}
+@media(max-width:1000px){.two{grid-template-columns:minmax(0,1fr)}}
+.bars{display:grid;gap:6px}.bars div{display:grid;grid-template-columns:9.5em minmax(0,1fr) 4.6em;gap:8px;align-items:center;font-size:15px}
+.bars i{display:block;height:13px;border-radius:2px}.bars span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.bars .tot{border-top:1px solid var(--line);padding-top:6px;font-weight:600}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left}
+th{font-weight:600;color:var(--mute);font-size:14px}th.n,td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.best td{background:color-mix(in srgb,var(--good) 14%,transparent);font-weight:600}
+.scroll{overflow-x:auto}
+.fig{position:relative;min-height:360px;margin-top:10px}.fig>svg{position:absolute;inset:0;width:100%;height:100%;font-family:"IBM Plex Sans",system-ui,sans-serif}
+.switch{margin:12px 0 0;padding:0;list-style:none}.switch li{padding:6px 0;border-bottom:1px solid var(--line)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;margin-top:8px}
+.legend span{white-space:nowrap}.legend i{display:inline-block;width:18px;height:3px;vertical-align:4px;margin-right:6px}
+@media(max-width:600px){table{font-size:13px}}
+@media(prefers-reduced-motion:reduce){.u,.u header{transition:none}}
+
+/* teaching text */
+.txt{max-width:1000px}
+.hero{max-width:1000px;padding-top:clamp(28px,5vw,64px)}
+.kicker{font-size:14px;color:var(--c3);font-weight:600;margin-bottom:8px}
+.hero h1{font-size:clamp(32px,4.4vw,50px)}
+.lead{font-size:clamp(17px,1.6vw,19px);line-height:1.55;max-width:66ch}
+.cta{display:inline-block;margin-top:6px;padding:10px 16px;border-radius:6px;background:var(--c3);color:#fff;text-decoration:none;font-weight:600}
+.toc{border-block:1px solid var(--line);background:var(--bg)}
+.toc .scroll{display:flex;gap:4px;max-width:1480px;margin:0 auto;padding:6px max(3vw,14px)}
+.toc a{flex:none;padding:8px 12px;border-radius:6px;color:var(--ink);text-decoration:none;font-size:15px;white-space:nowrap}
+.toc a:hover{background:var(--panel)}
+@media(min-width:900px){.toc{position:sticky;top:0;z-index:5}}
+html{scroll-padding-top:72px;scroll-behavior:smooth}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+.txt h2,#interaktivne{font-size:clamp(26px,3vw,34px);margin:0 0 14px;padding-top:6px}
+h3{font:600 20px/1.25 "IBM Plex Sans",sans-serif;margin:26px 0 8px}
+.h2like{font-size:22px;margin-top:0}
+h4{font:600 17px/1.3 "IBM Plex Sans",sans-serif;margin:0 0 8px}
+.txt p,.txt li{font-size:17px;line-height:1.65}
+.txt ul,.txt ol{padding-left:1.3em;margin:0 0 12px}.txt li{margin:4px 0}
+.m{font-family:"STIX Two Text","Cambria Math",Georgia,serif;font-size:1.08em;white-space:nowrap}
+.m i{font-style:italic}td.m{white-space:normal}
+.eqn{display:flex;justify-content:space-between;align-items:center;gap:16px;margin:6px 0 10px;padding:10px 16px;background:var(--panel);border-radius:6px;overflow-x:auto}
+.eqn .m{font-size:19px}.eqn .en{color:var(--mute);font-size:15px;white-space:nowrap}
+.box{background:var(--panel);border-radius:8px;padding:16px 20px;margin:14px 0}
+.box p:last-child,.box ul:last-child{margin-bottom:0}
+.note{border-left:4px solid var(--c3);padding:4px 0 4px 14px;color:var(--ink)}
+code{font:14.5px/1.5 "IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+p code,li code,td code{background:var(--panel);padding:1px 5px;border-radius:4px}
+.code{position:relative;margin:8px 0 16px;border:1px solid var(--line);border-radius:8px;background:light-dark(#f7f9fb,#0a141b)}
+.code .lang{display:block;padding:7px 14px;font-size:13px;color:var(--mute);border-bottom:1px solid var(--line)}
+.code pre{margin:0;padding:12px 14px;overflow-x:auto}.code pre code{background:none;padding:0;overflow-wrap:normal;white-space:pre}
+.copy{position:absolute;top:3px;right:6px;min-height:30px;padding:3px 10px;font-size:13px}
+.tc{color:light-dark(#6b7c88,#7f919d);font-style:italic}.ts{color:light-dark(#0f7a3d,#7fd69a)}
+.tn{color:light-dark(#b4440e,#ffab76)}.tk{color:light-dark(#6c2fb3,#c59bff);font-weight:600}.tb{color:light-dark(#2563c9,#79a8f5)}
+details{margin:8px 0 14px}summary{cursor:pointer;font-weight:600;padding:8px 0;min-height:40px}
+details.full>summary{color:var(--c3)}
+.ex{border:1px solid var(--line);border-radius:8px;padding:6px 20px 8px;margin:14px 0}.ex h3{margin-top:12px}
+.ex details summary{color:var(--good)}
+table.data{margin:8px 0 16px}table.data td,table.data th{font-size:15px}
+.sfig{margin:14px 0 18px}.sfig svg{width:100%;height:auto;max-height:300px;display:block;font-family:"IBM Plex Sans",sans-serif}
+.sfig figcaption{font-size:14px;color:var(--mute);margin-top:6px}
+.sline{stroke:var(--ink);stroke-width:2}.sfill{fill:var(--ink)}
+.sbox{fill:var(--bg);stroke:var(--ink);stroke-width:2}.sbox.sp{stroke-width:4}
+.st{font-size:22px;font-weight:700;fill:var(--ink);text-anchor:middle}.sl{font-size:15px;fill:var(--mute)}
+.refs li{font-size:15px}
+.txt a{color:var(--c3)}
+.ia{border-top:0}
+</style>
+</head>
+<body>
+<header class="hero band">
+  <p class="kicker">Výučbový materiál · Optimalizácia procesov · GAMSPy</p>
+  <h1>Optimálny výber procesov: zmiešané celočíselné nelineárne programovanie v GAMSPy</h1>
+  <p class="lead">Ako rozhodnúť, ktoré výrobné procesy postaviť a koľko vyrábať, aby bol zisk čo najväčší. Materiál vedie od slovného zadania cez superštruktúru a matematický model MINLP až po riešenie v GAMSPy, analýzu citlivosti a interaktívny model, v ktorom si všetko vyskúšate sami.</p>
+  <p class="mute">Podľa príkladu I. E. Grossmanna (PROCSEL) a článku Kocis &amp; Grossmann (1987). Všetky výsledky v texte boli overené výpočtom v GAMSPy (riešiče DICOPT a SBB) a úplným prepočtom všetkých kombinácií.</p>
+  <p><a class="cta" href="#interaktivne">Rovno na interaktívny model ↓</a></p>
+</header>
+
+<nav class="toc"><div class="scroll">
+  <a href="#ciele">1 Ciele</a><a href="#uloha">2 Úloha</a><a href="#teoria">3 Teória MINLP</a><a href="#model">4 Model</a>
+  <a href="#riesice">5 Riešiče</a><a href="#gamspy">6 GAMSPy</a><a href="#analyza">7 Citlivosť</a>
+  <a href="#interaktivne">8 Interaktívny model</a><a href="#cvicenia">9 Cvičenia</a><a href="#zhrnutie">10 Zhrnutie</a>
+</div></nav>
+
+<main class="doc">
+<section class="band txt" id="ciele">
+  <h2>1 Ciele kapitoly</h2>
+  <p>Po preštudovaní tohto materiálu by ste mali vedieť:</p>
+  <ul>
+    <li>vysvetliť, čo je <b>superštruktúra</b> procesu a prečo sa syntéza procesov formuluje ako úloha MINLP,</li>
+    <li>modelovať rozhodnutie „postaviť / nepostaviť“ pomocou <b>binárnych premenných</b> a <b>logických ohraničení</b>,</li>
+    <li>rozlíšiť <b>fixné a variabilné náklady</b> a správne ich zapísať do účelovej funkcie,</li>
+    <li>popísať, ako pracujú MINLP riešiče (DICOPT, SBB), a vedieť, <b>kedy im netreba slepo veriť</b>,</li>
+    <li>zapísať a vyriešiť model v <b>GAMSPy</b>, čítať výsledky a robiť <b>analýzu citlivosti</b> na ceny a náklady.</li>
+  </ul>
+</section>
+
+<section class="band txt" id="uloha">
+  <h2>2 Zadanie úlohy</h2>
+  <p>Chceme vyrábať chemikáliu <b>C</b>. Jedinou možnosťou je <b>proces I</b>, ktorý mení surovinu <b>B</b> na C. Surovinu B môžeme získať tromi spôsobmi, ktoré sa dajú aj kombinovať:</p>
+  <ul>
+    <li><b>kúpiť</b> ju na trhu,</li>
+    <li><b>vyrobiť procesom II</b> zo suroviny A,</li>
+    <li><b>vyrobiť procesom III</b> zo suroviny A.</li>
+  </ul>
+  <p>Otázka znie: <b>ktoré procesy postaviť a s akými prietokmi ich prevádzkovať, aby bol zisk čo najväčší?</b> Všetky možné alternatívy zachytáva jedna schéma, takzvaná <b>superštruktúra</b>. Úlohou optimalizácie je vybrať z nej najlepšiu podštruktúru.</p>
+
+  <figure class="sfig">
+    <svg viewBox="0 0 760 250" role="img" aria-label="Superštruktúra: A do procesov II a III, nákup B, zmiešavač, proces I, produkt C">
+      <defs><marker id="sa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z" class="sfill"/></marker></defs>
+      <g class="sline" fill="none" marker-end="url(#sa)">
+        <path d="M70 125 H95 V55 H140"/><path d="M95 125 V195 H140"/>
+        <path d="M250 55 H330 V115 H382"/><path d="M250 195 H330 V135 H382"/>
+        <path d="M400 30 V106"/><path d="M418 125 H520"/><path d="M630 125 H720"/>
+      </g>
+      <rect x="10" y="105" width="60" height="40" rx="5" class="sbox"/><text x="40" y="131" class="st">A</text>
+      <rect x="140" y="25" width="110" height="60" rx="5" class="sbox sp"/><text x="195" y="62" class="st">II</text>
+      <rect x="140" y="165" width="110" height="60" rx="5" class="sbox sp"/><text x="195" y="202" class="st">III</text>
+      <text x="410" y="22" class="sl">nákup B (BP)</text>
+      <circle cx="400" cy="125" r="9" class="sfill"/>
+      <rect x="520" y="95" width="110" height="60" rx="5" class="sbox sp"/><text x="575" y="132" class="st">I</text>
+      <text x="740" y="130" class="st">C</text>
+      <text x="290" y="46" class="sl">BII</text><text x="290" y="214" class="sl">BIII</text>
+      <text x="104" y="46" class="sl">AII</text><text x="104" y="214" class="sl">AIII</text>
+      <text x="470" y="115" class="sl">BI</text><text x="675" y="115" class="sl">CI</text>
+    </svg>
+    <figcaption>Superštruktúra úlohy. Procesy (hrubý rámik) sa môžu, ale nemusia postaviť; každý prúd je jedna spojitá premenná [t/h].</figcaption>
+  </figure>
+
+  <h3>Vstupné údaje</h3>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>Proces</th><th>Premena</th><th class="n">Fixný náklad [10³ $/h]</th><th class="n">Variabilný náklad [10³ $/t]</th><th class="n">Max. kapacita [t/h]</th></tr></thead>
+    <tbody>
+      <tr><td>I</td><td>C = 0.9 · B</td><td class="n">3.5</td><td class="n">2.0 na t C</td><td class="n">2 t/h C</td></tr>
+      <tr><td>II</td><td>B = ln(1 + A)</td><td class="n">1.0</td><td class="n">1.0 na t B</td><td class="n">4 t/h B</td></tr>
+      <tr><td>III</td><td>B = 1.2 · ln(1 + A)</td><td class="n">1.5</td><td class="n">1.2 na t B</td><td class="n">5 t/h B</td></tr>
+    </tbody></table></div>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>Látka</th><th class="n">Cena [10³ $/t]</th><th>Poznámka</th></tr></thead>
+    <tbody>
+      <tr><td>A (surovina)</td><td class="n">1.8</td><td>nákup</td></tr>
+      <tr><td>B (medziprodukt)</td><td class="n">7.0</td><td>nákup na trhu</td></tr>
+      <tr><td>C (produkt)</td><td class="n">13.0</td><td>predaj, maximálny dopyt 1 t/h</td></tr>
+    </tbody></table></div>
+  <p class="note">Logaritmus v procesoch II a III vyjadruje <b>klesajúci výťažok</b>: každá ďalšia tona A dá menej B ako predchádzajúca. Proces III je o 20 % výťažnejší ako II, zato má vyššie investičné náklady.</p>
+
+  <p>Bez optimalizácie sa ponúka osem kombinácií procesov (2³). Niektoré sú zjavne nezmyselné (II bez I), iné treba porovnať výpočtom: len I s nákupom B, I + II, I + III, I + II + III, alebo nevyrábať nič.</p>
+</section>
+
+<section class="band txt" id="teoria">
+  <h2>3 Teória: prečo je to úloha MINLP</h2>
+  <p>Optimalizačné úlohy sa delia podľa toho, aké premenné obsahujú a aké funkcie v nich vystupujú:</p>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>Typ</th><th>Premenné</th><th>Funkcie</th><th>Typický riešič</th></tr></thead>
+    <tbody>
+      <tr><td><b>LP</b></td><td>spojité</td><td>lineárne</td><td>CPLEX, HiGHS</td></tr>
+      <tr><td><b>MILP</b></td><td>spojité + celočíselné</td><td>lineárne</td><td>CPLEX, HiGHS, Gurobi</td></tr>
+      <tr><td><b>NLP</b></td><td>spojité</td><td>nelineárne</td><td>CONOPT, IPOPT</td></tr>
+      <tr><td><b>MINLP</b></td><td>spojité + celočíselné</td><td>nelineárne</td><td>DICOPT, SBB, BARON, SCIP</td></tr>
+    </tbody></table></div>
+  <p>Naša úloha obsahuje oba druhy rozhodnutí:</p>
+  <ul>
+    <li><b>diskrétne</b>: postaviť proces áno/nie, binárne premenné <i>Y</i><sub>I</sub>, <i>Y</i><sub>II</sub>, <i>Y</i><sub>III</sub> ∈ {0, 1},</li>
+    <li><b>spojité</b>: koľko vyrábať a spotrebovať, prietoky v t/h.</li>
+  </ul>
+  <p>Vzťahy v procesoch II a III sú nelineárne (logaritmus). Spojenie binárnych premenných a nelinearity dáva <b>MINLP</b>: Mixed-Integer NonLinear Programming.</p>
+
+  <h3>Binárna premenná ako vypínač</h3>
+  <p>Binárna premenná sama nič nevyrába. Jej úloha je <b>zapnúť alebo vypnúť</b> časť modelu. Robí to cez dve väzby:</p>
+  <ol>
+    <li><b>Logické ohraničenie</b> (big-M): prietok procesu môže byť nenulový, len ak je proces postavený: <span class="m"><i>B</i><sub>II</sub> ≤ <i>U</i> · <i>Y</i><sub>II</sub></span>. Pri <i>Y</i> = 0 je pravá strana 0 a proces nič nevyrobí. Pri <i>Y</i> = 1 je hornou hranicou kapacita <i>U</i>.</li>
+    <li><b>Fixný náklad</b> v účelovej funkcii: <span class="m"><i>f</i> · <i>Y</i></span>. Zaplatí sa, len ak sa proces postaví.</li>
+  </ol>
+  <div class="box">
+    <h4>Fixné a variabilné náklady</h4>
+    <p><b>Fixný náklad</b> sa platí za to, že proces existuje (splácanie investície, údržba, obsluha), bez ohľadu na objem výroby. V modeli sa násobí binárnou premennou.</p>
+    <p><b>Variabilný náklad</b> rastie s množstvom výroby (energia, materiál, opotrebenie). V modeli sa násobí prietokom.</p>
+    <p>Bez fixných nákladov by binárne premenné neboli potrebné: nepoužitý proces by mal nulový prietok a nič by nestál. <b>Fixné náklady rozhodujú, či sa proces postaví; variabilné, koľko sa bude vyrábať.</b> Rovnaký princíp poznáte z výroby: kúpa CNC stroja je fixný náklad, strojný čas a nástroje na kus sú variabilné. Rozhodnutie „kúpiť stroj, alebo kooperovať“ je presne rovnaká úloha ako tu „postaviť proces III, alebo kupovať B“.</p>
+  </div>
+  <p class="note"><b>Zásada modelovania:</b> binárne premenné majú v modeli vystupovať <b>iba lineárne</b>. Nenásobte ich spojitými premennými (napr. <i>Y</i> · <i>A</i>) ani ich nevkladajte do nelineárnych funkcií. Riešiče ako DICOPT na tom stavajú: pri pevných hodnotách <i>Y</i> riešia NLP a pri relaxácii potrebujú „pekné“ správanie v <i>Y</i>.</p>
+</section>
+
+<section class="band txt" id="model">
+  <h2>4 Matematický model krok za krokom</h2>
+  <h3>4.1 Premenné</h3>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>Premenná</th><th>Význam</th><th>Typ</th></tr></thead>
+    <tbody>
+      <tr><td><i>A</i><sub>II</sub>, <i>A</i><sub>III</sub></td><td>spotreba A v procese II, III [t/h]</td><td>spojitá ≥ 0</td></tr>
+      <tr><td><i>B</i><sub>II</sub>, <i>B</i><sub>III</sub></td><td>výroba B v procese II, III [t/h]</td><td>spojitá ≥ 0</td></tr>
+      <tr><td><i>B</i><sub>P</sub></td><td>nakúpené B [t/h]</td><td>spojitá ≥ 0</td></tr>
+      <tr><td><i>B</i><sub>I</sub></td><td>spotreba B v procese I [t/h]</td><td>spojitá ≥ 0</td></tr>
+      <tr><td><i>C</i><sub>I</sub></td><td>výroba C v procese I [t/h]</td><td>spojitá ≥ 0</td></tr>
+      <tr><td><i>Y</i><sub>I</sub>, <i>Y</i><sub>II</sub>, <i>Y</i><sub>III</sub></td><td>existencia procesu (1 = postavený)</td><td>binárna</td></tr>
+      <tr><td><i>PR</i></td><td>zisk [10³ $/h]</td><td>voľná (môže byť záporná)</td></tr>
+    </tbody></table></div>
+
+  <h3>4.2 Ohraničenia</h3>
+  <p><b>(1) Vstupno-výstupné vzťahy procesov</b> (látková premena):</p>
+  <div class="eqn"><span class="m"><i>C</i><sub>I</sub> = 0.9 · <i>B</i><sub>I</sub></span><span class="en">(1a)</span></div>
+  <div class="eqn"><span class="m"><i>B</i><sub>II</sub> = ln(1 + <i>A</i><sub>II</sub>)</span><span class="en">(1b)</span></div>
+  <div class="eqn"><span class="m"><i>B</i><sub>III</sub> = 1.2 · ln(1 + <i>A</i><sub>III</sub>)</span><span class="en">(1c)</span></div>
+  <p><b>(2) Látková bilancia B v zmiešavači</b>: všetko B, ktoré vstúpi do procesu I, musí odniekiaľ pochádzať.</p>
+  <div class="eqn"><span class="m"><i>B</i><sub>I</sub> = <i>B</i><sub>II</sub> + <i>B</i><sub>III</sub> + <i>B</i><sub>P</sub></span><span class="en">(2)</span></div>
+  <p><b>(3) Nezápornosť</b> spojitých premenných a <b>(4) binárnosť</b> Y:</p>
+  <div class="eqn"><span class="m"><i>A</i><sub>II</sub>, <i>A</i><sub>III</sub>, <i>B</i><sub>I</sub>, <i>B</i><sub>II</sub>, <i>B</i><sub>III</sub>, <i>B</i><sub>P</sub>, <i>C</i><sub>I</sub> ≥ 0;   <i>Y</i><sub>I</sub>, <i>Y</i><sub>II</sub>, <i>Y</i><sub>III</sub> ∈ {0, 1}</span><span class="en">(3), (4)</span></div>
+  <p><b>(5) Dopyt po C:</b></p>
+  <div class="eqn"><span class="m"><i>C</i><sub>I</sub> ≤ 1</span><span class="en">(5)</span></div>
+  <p><b>(6) Logické ohraničenia</b> (kapacita a zároveň vypínač):</p>
+  <div class="eqn"><span class="m"><i>B</i><sub>II</sub> ≤ 4 · <i>Y</i><sub>II</sub>,   <i>B</i><sub>III</sub> ≤ 5 · <i>Y</i><sub>III</sub>,   <i>C</i><sub>I</sub> ≤ 2 · <i>Y</i><sub>I</sub></span><span class="en">(6)</span></div>
+
+  <h3>4.3 Účelová funkcia</h3>
+  <p>Zložky zisku v 10³ $/h:</p>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>Zložka</th><th>Výraz</th></tr></thead>
+    <tbody>
+      <tr><td>tržba za C</td><td class="m">+ 13 <i>C</i><sub>I</sub></td></tr>
+      <tr><td>nákup B</td><td class="m">− 7 <i>B</i><sub>P</sub></td></tr>
+      <tr><td>nákup A</td><td class="m">− 1.8 <i>A</i><sub>II</sub> − 1.8 <i>A</i><sub>III</sub></td></tr>
+      <tr><td>proces I (fixný + variabilný)</td><td class="m">− 3.5 <i>Y</i><sub>I</sub> − 2 <i>C</i><sub>I</sub></td></tr>
+      <tr><td>proces II</td><td class="m">− 1.0 <i>Y</i><sub>II</sub> − 1.0 <i>B</i><sub>II</sub></td></tr>
+      <tr><td>proces III</td><td class="m">− 1.5 <i>Y</i><sub>III</sub> − 1.2 <i>B</i><sub>III</sub></td></tr>
+    </tbody></table></div>
+  <p>Po spojení 13 <i>C</i><sub>I</sub> − 2 <i>C</i><sub>I</sub> = 11 <i>C</i><sub>I</sub>:</p>
+  <div class="eqn"><span class="m">max <i>PR</i> = 11 <i>C</i><sub>I</sub> − 3.5 <i>Y</i><sub>I</sub> − <i>Y</i><sub>II</sub> − <i>B</i><sub>II</sub> − 1.5 <i>Y</i><sub>III</sub> − 1.2 <i>B</i><sub>III</sub> − 7 <i>B</i><sub>P</sub> − 1.8 <i>A</i><sub>II</sub> − 1.8 <i>A</i><sub>III</sub></span><span class="en">(7)</span></div>
+  <p>Model (1)–(7) má 7 spojitých a 3 binárne premenné, 7 ohraničení a 2 nelineárne rovnice. Je malý, ale obsahuje všetky typické prvky syntézy procesov.</p>
+</section>
+
+<section class="band txt" id="riesice">
+  <h2>5 Ako MINLP riešič hľadá riešenie</h2>
+  <p>Najjednoduchší postup by bol vyskúšať všetkých 2³ = 8 kombinácií <i>Y</i>, pre každú vyriešiť NLP a vybrať najlepšiu. Pri 3 procesoch to ide, pri 30 procesoch by to bolo vyše miliardy NLP úloh. MINLP riešiče preto prehľadávajú inteligentne.</p>
+
+  <h3>5.1 DICOPT: metóda vonkajšej aproximácie (Outer Approximation)</h3>
+  <p>DICOPT strieda dva typy podúloh:</p>
+  <ol>
+    <li><b>Relaxácia:</b> vyrieši sa NLP, v ktorom môžu byť <i>Y</i> ľubovoľné čísla medzi 0 a 1. Výsledok nie je celočíselný, ale dáva odhad hornej hranice zisku.</li>
+    <li><b>MILP master:</b> nelineárne funkcie sa nahradia lineárnymi dotyčnicami v doteraz nájdených bodoch. Vyrieši sa MILP, ktoré navrhne novú kombináciu <i>Y</i> a hornú hranicu zisku.</li>
+    <li><b>NLP podúloha:</b> pri pevných <i>Y</i> z mastera sa vyrieši NLP. Dá skutočne realizovateľné riešenie, teda dolnú hranicu.</li>
+    <li>Kroky 2 a 3 sa opakujú; každé NLP pridá do mastera nové dotyčnice.</li>
+  </ol>
+  <p>Takto vyzerá skutočný záznam DICOPT pre náš model (výstup z GAMSPy s <code>output=sys.stdout</code>):</p>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>Krok</th><th class="n">Iterácia</th><th class="n">Hodnota</th><th>Čo sa stalo</th></tr></thead>
+    <tbody>
+      <tr><td>NLP</td><td class="n">1</td><td class="n">5.350</td><td>relaxácia (Y spojité), horný odhad</td></tr>
+      <tr><td>MIP</td><td class="n">1</td><td class="n">2.489</td><td>master navrhne I + II</td></tr>
+      <tr><td>NLP</td><td class="n">2</td><td class="n">1.721</td><td>I + II, prvé realizovateľné riešenie</td></tr>
+      <tr><td>MIP</td><td class="n">2</td><td class="n">2.179</td><td>master navrhne I + III</td></tr>
+      <tr class="best"><td>NLP</td><td class="n">3</td><td class="n">1.923</td><td>I + III, zlepšenie</td></tr>
+      <tr><td>MIP</td><td class="n">3</td><td class="n">1.421</td><td>master navrhne I + II + III</td></tr>
+      <tr><td>NLP</td><td class="n">4</td><td class="n">1.411</td><td>zhoršenie, DICOPT končí</td></tr>
+    </tbody></table></div>
+  <p>DICOPT vyriešil 4 NLP úlohy namiesto 8 a vrátil <b>I + III so ziskom 1.923</b>.</p>
+
+  <h3>5.2 SBB: vetvenie a ohraničovanie (Branch and Bound)</h3>
+  <p>SBB rieši relaxované NLP a potom postupne „vetví“: zvolí neceločíselnú premennú <i>Y</i> a vytvorí dve podúlohy s <i>Y</i> = 0 a <i>Y</i> = 1. Vetvy, ktorých horný odhad je horší ako najlepšie doteraz nájdené riešenie, sa zahodia. SBB je súčasťou základnej inštalácie GAMSPy, preto ho skripty v tomto materiáli používajú ako náhradu, ak DICOPT nie je nainštalovaný.</p>
+
+  <h3>5.3 Kedy riešiču netreba veriť</h3>
+  <p>Na overenie sme prepočítali všetkých 8 kombinácií (pre každú pevnú kombináciu <i>Y</i> jedno NLP):</p>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>Y<sub>I</sub></th><th>Y<sub>II</sub></th><th>Y<sub>III</sub></th><th>Konfigurácia</th><th class="n">Zisk [10³ $/h]</th></tr></thead>
+    <tbody>
+      <tr><td>0</td><td>0</td><td>0</td><td>nič nestavať</td><td class="n">0.000</td></tr>
+      <tr><td>0</td><td>1</td><td>0</td><td>len II (bez I nemá zmysel)</td><td class="n">−1.000</td></tr>
+      <tr><td>0</td><td>0</td><td>1</td><td>len III</td><td class="n">−1.500</td></tr>
+      <tr><td>0</td><td>1</td><td>1</td><td>II + III</td><td class="n">−2.500</td></tr>
+      <tr><td>1</td><td>0</td><td>0</td><td>I + nákup B</td><td class="n">−0.278</td></tr>
+      <tr><td>1</td><td>1</td><td>0</td><td>I + II</td><td class="n">1.721</td></tr>
+      <tr><td>1</td><td>1</td><td>1</td><td>I + II + III</td><td class="n">1.411</td></tr>
+      <tr class="best"><td>1</td><td>0</td><td>1</td><td>I + III</td><td class="n">1.923</td></tr>
+    </tbody></table></div>
+  <p>V základnom prípade DICOPT našiel skutočné optimum. To však nie je zaručené vždy. Dôvody sú dva:</p>
+  <ol>
+    <li><b>Kritérium zastavenia.</b> DICOPT v predvolenom nastavení (<code>stop = 2</code>) končí, keď sa NLP riešenie prvýkrát zhorší. Je to rýchla heuristika. Pri cene B = 5 kvôli nej vráti I + II + nákup B so ziskom <b>1.938</b>, hoci najlepší je variant I + nákup B so ziskom <b>1.944</b>. S voľbou <code>stop = 1</code> pokračuje, kým sa horná a dolná hranica nepretnú, a nájde 1.944.</li>
+    <li><b>Nekonvexnosť.</b> Rovnosť s nelineárnou funkciou (1b), (1c) robí model nekonvexným. Lineárne dotyčnice v MILP masteri potom nemusia byť platnou hornou hranicou a riešič môže skončiť v lokálnom optime aj pri prísnejšom kritériu.</li>
+  </ol>
+  <div class="box">
+    <h4>Ako to v praxi riešiť</h4>
+    <ul>
+      <li><b>Konvexná preformulácia:</b> rovnosti nahradiť nerovnosťami <span class="m"><i>B</i><sub>II</sub> ≤ ln(1 + <i>A</i><sub>II</sub>)</span>, <span class="m"><i>B</i><sub>III</sub> ≤ 1.2 ln(1 + <i>A</i><sub>III</sub>)</span>. Pri maximalizácii zisku sa v optime aj tak vyplnia ako rovnosti (vyrábať menej B, než dovoľuje kúpené A, nemá zmysel), ale model je konvexný a OA je spoľahlivejšia.</li>
+      <li><b>Prísnejšie kritérium zastavenia</b> DICOPT (<code>stop = 1</code>).</li>
+      <li><b>Globálny riešič</b> (BARON, SCIP, ANTIGONE): zaručuje globálne optimum aj pri nekonvexných úlohách, je však pomalší a vyžaduje licenciu.</li>
+      <li>Pri malých úlohách <b>úplný prepočet</b> všetkých kombinácií, ako v tabuľke vyššie.</li>
+    </ul>
+  </div>
+</section>
+<section class="band txt" id="gamspy">
+  <h2>6 Riešenie v GAMSPy</h2>
+  <p><b>GAMSPy</b> je knižnica pre Python, ktorá sprístupňuje modelovací systém GAMS a jeho riešiče. Model sa zapisuje v Pythone, ale stavebné prvky (množiny, parametre, premenné, rovnice, model) zodpovedajú tým v GAMS. Výhodou je, že model sa dá priamo spojiť s Pythonom: načítať dáta, riešiť v cykle, vykresliť výsledky.</p>
+
+  <h3>6.1 Inštalácia</h3>
+  <div class="code"><span class="lang">terminál</span><button class="copy" type="button">Kopírovať</button><pre><code>pip install gamspy
+gamspy install solver dicopt    # voliteľné, riešič z pôvodného textu
+python procsel_gamspy.py</code></pre></div>
+  <p>Základná inštalácia obsahuje bezplatnú licenciu pre menšie modely a riešiče vrátane SBB a CONOPT. DICOPT, ktorý používa pôvodný text, sa doinštaluje druhým príkazom.</p>
+
+  <h3>6.2 Ako sa GAMS prepisuje do GAMSPy</h3>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>GAMS</th><th>GAMSPy</th></tr></thead>
+    <tbody>
+      <tr><td><code>POSITIVE VARIABLES AII ...;</code></td><td><code>AII = Variable(m, "AII", type="positive")</code></td></tr>
+      <tr><td><code>BINARY VARIABLES YI ...;</code></td><td><code>YI = Variable(m, "YI", type="binary")</code></td></tr>
+      <tr><td><code>E2.. BII =E= LOG(1+AII);</code></td><td><code>E2[...] = BII == gp.math.log(1 + AII)</code></td></tr>
+      <tr><td><code>E5.. BII =L= 4*YII;</code></td><td><code>E5[...] = BII &lt;= 4 * YII</code></td></tr>
+      <tr><td><code>CI.UP = 1;</code></td><td><code>CI.up = 1</code></td></tr>
+      <tr><td><code>VARIABLE PR;</code> + rovnica <code>OBJ</code></td><td>výraz <code>profit</code> v <code>objective=</code></td></tr>
+      <tr><td><code>OPTION OPTCR = 0;</code></td><td><code>gp.Options(relative_optimality_gap=0)</code></td></tr>
+      <tr><td><code>SOLVE PROCESS MAXIMIZING PR USING MINLP;</code></td><td><code>Model(..., problem="MINLP", sense=Sense.MAX)</code> a <code>.solve(solver="DICOPT")</code></td></tr>
+      <tr><td><code>DISPLAY YI.L;</code></td><td><code>YI.toValue()</code> alebo <code>YI.records</code></td></tr>
+    </tbody></table></div>
+
+  <h3>6.3 Model krok za krokom</h3>
+  <p><b>Krok 0: kontajner.</b> Všetky symboly modelu žijú v jednom objekte <code>Container</code>. Zodpovedá jednému súboru .gms.</p>
+  <div class="code"><span class="lang">python</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tk">import</span> gamspy <span class="tk">as</span> gp
+<span class="tk">from</span> gamspy <span class="tk">import</span> Container, Equation, Model, Sense, Variable
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 0: Container  -  holds all symbols of the model (like one .gms file)</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+m = Container()</code></pre></div>
+  <p><b>Krok 1: premenné.</b> Prietoky sú kladné spojité premenné (<code>type="positive"</code>), existencia procesov binárne. Dopyt po C sa zadá ako horná hranica premennej, nie ako rovnica (5).</p>
+  <div class="code"><span class="lang">python</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 1: Variables</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Continuous flows [ton/hr], all &gt;= 0  -&gt;  type=&quot;positive&quot;</span>
+AII  = Variable(m, <span class="ts">&quot;AII&quot;</span>,  type=<span class="ts">&quot;positive&quot;</span>, description=<span class="ts">&quot;consumption of A in process II&quot;</span>)
+AIII = Variable(m, <span class="ts">&quot;AIII&quot;</span>, type=<span class="ts">&quot;positive&quot;</span>, description=<span class="ts">&quot;consumption of A in process III&quot;</span>)
+BII  = Variable(m, <span class="ts">&quot;BII&quot;</span>,  type=<span class="ts">&quot;positive&quot;</span>, description=<span class="ts">&quot;production of B in process II&quot;</span>)
+BIII = Variable(m, <span class="ts">&quot;BIII&quot;</span>, type=<span class="ts">&quot;positive&quot;</span>, description=<span class="ts">&quot;production of B in process III&quot;</span>)
+BP   = Variable(m, <span class="ts">&quot;BP&quot;</span>,   type=<span class="ts">&quot;positive&quot;</span>, description=<span class="ts">&quot;B purchased on external market&quot;</span>)
+BI   = Variable(m, <span class="ts">&quot;BI&quot;</span>,   type=<span class="ts">&quot;positive&quot;</span>, description=<span class="ts">&quot;consumption of B in process I&quot;</span>)
+CI   = Variable(m, <span class="ts">&quot;CI&quot;</span>,   type=<span class="ts">&quot;positive&quot;</span>, description=<span class="ts">&quot;production of C in process I&quot;</span>)
+
+<span class="tc"># 0-1 variables: does the process exist?</span>
+YI   = Variable(m, <span class="ts">&quot;YI&quot;</span>,   type=<span class="ts">&quot;binary&quot;</span>, description=<span class="ts">&quot;existence of process I&quot;</span>)
+YII  = Variable(m, <span class="ts">&quot;YII&quot;</span>,  type=<span class="ts">&quot;binary&quot;</span>, description=<span class="ts">&quot;existence of process II&quot;</span>)
+YIII = Variable(m, <span class="ts">&quot;YIII&quot;</span>, type=<span class="ts">&quot;binary&quot;</span>, description=<span class="ts">&quot;existence of process III&quot;</span>)
+
+<span class="tc"># Demand for C: max. 1 ton/hr  (a variable bound, not an equation)</span>
+CI.up = <span class="tn">1</span></code></pre></div>
+  <p><b>Krok 2: rovnice.</b> Rovnica sa najprv vytvorí a potom sa jej priradí výraz pomocou <code>[...]</code> (znamená „pre všetky prvky“; tu sú rovnice skalárne). Operátory <code>==</code>, <code>&lt;=</code>, <code>&gt;=</code> zodpovedajú <code>=E=</code>, <code>=L=</code>, <code>=G=</code> v GAMS. Nelineárne funkcie sú v module <code>gp.math</code>.</p>
+  <div class="code"><span class="lang">python</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 2: Equations</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># (1) Input-output relations of the processes</span>
+E1 = Equation(m, <span class="ts">&quot;E1&quot;</span>, description=<span class="ts">&quot;input-output for process I&quot;</span>)
+E1[...] = CI == <span class="tn">0.9</span> * BI
+
+E2 = Equation(m, <span class="ts">&quot;E2&quot;</span>, description=<span class="ts">&quot;input-output for process II&quot;</span>)
+E2[...] = BII == gp.math.log(<span class="tn">1</span> + AII)                 <span class="tc"># nonlinear</span>
+
+E3 = Equation(m, <span class="ts">&quot;E3&quot;</span>, description=<span class="ts">&quot;input-output for process III&quot;</span>)
+E3[...] = BIII == <span class="tn">1.2</span> * gp.math.log(<span class="tn">1</span> + AIII)         <span class="tc"># nonlinear</span>
+
+<span class="tc"># (2) Mass balance for B at the mixing node</span>
+E4 = Equation(m, <span class="ts">&quot;E4&quot;</span>, description=<span class="ts">&quot;mass balance for chemical B&quot;</span>)
+E4[...] = BI == BII + BIII + BP
+
+<span class="tc"># (6) Logical (capacity) constraints: Y = 0  -&gt;  flow forced to 0</span>
+E5 = Equation(m, <span class="ts">&quot;E5&quot;</span>, description=<span class="ts">&quot;logical constraint for process II&quot;</span>)
+E5[...] = BII &lt;= <span class="tn">4</span> * YII
+
+E6 = Equation(m, <span class="ts">&quot;E6&quot;</span>, description=<span class="ts">&quot;logical constraint for process III&quot;</span>)
+E6[...] = BIII &lt;= <span class="tn">5</span> * YIII
+
+E7 = Equation(m, <span class="ts">&quot;E7&quot;</span>, description=<span class="ts">&quot;logical constraint for process I&quot;</span>)
+E7[...] = CI &lt;= <span class="tn">2</span> * YI</code></pre></div>
+  <p><b>Krok 3: účelová funkcia.</b> V GAMSPy netreba zavádzať premennú zisku a extra rovnicu: výraz sa odovzdá priamo modelu.</p>
+  <div class="code"><span class="lang">python</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 3: Objective - profit [10^3 $/hr]</span>
+<span class="tc">#   sales of C         13 CI</span>
+<span class="tc">#   purchase of B     - 7 BP</span>
+<span class="tc">#   purchase of A     - 1.8 (AII + AIII)</span>
+<span class="tc">#   investment        -(3.5 YI + 2 CI) - (YII + BII) - (1.5 YIII + 1.2 BIII)</span>
+<span class="tc"># In GAMSPy the objective can be given directly as an expression,</span>
+<span class="tc"># no separate PR variable / OBJ equation is needed.</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+profit = (
+    <span class="tn">11</span> * CI
+    - <span class="tn">3.5</span> * YI - YII - BII - <span class="tn">1.5</span> * YIII - <span class="tn">1.2</span> * BIII
+    - <span class="tn">7</span> * BP
+    - <span class="tn">1.8</span> * AII - <span class="tn">1.8</span> * AIII
+)</code></pre></div>
+  <p><b>Krok 4: model a riešenie.</b> <code>m.getEquations()</code> vezme všetky rovnice kontajnera. <code>relative_optimality_gap=0</code> zodpovedá <code>OPTCR = 0</code> a núti MILP master riešiť do presného optima.</p>
+  <div class="code"><span class="lang">python</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 4: Model and solve</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+process = Model(
+    m,
+    name=<span class="ts">&quot;process&quot;</span>,
+    equations=m.getEquations(),
+    problem=<span class="ts">&quot;MINLP&quot;</span>,
+    sense=Sense.MAX,
+    objective=profit,
+)
+
+<span class="tc"># DICOPT as in the original text, fall back to SBB if it is not installed</span>
+solver = <span class="ts">&quot;DICOPT&quot;</span> <span class="tk">if</span> <span class="ts">&quot;DICOPT&quot;</span> <span class="tk">in</span> gp.utils.getInstalledSolvers(m.system_directory) <span class="tk">else</span> <span class="ts">&quot;SBB&quot;</span>
+
+process.solve(
+    solver=solver,
+    options=gp.Options(relative_optimality_gap=<span class="tn">0</span>, iteration_limit=<span class="tn">1000</span>, time_limit=<span class="tn">1000</span>),
+    <span class="tc"># output=sys.stdout,   # uncomment to see the DICOPT iteration log</span>
+)</code></pre></div>
+  <p><b>Krok 5: výsledky.</b> Hodnota premennej sa získa cez <code>.toValue()</code> (pre skalár) alebo <code>.records</code> (tabuľka pandas so stĺpcami level, marginal, lower, upper).</p>
+  <div class="code"><span class="lang">python</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 5: Results</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">Solver:        </span>{solver}<span class="ts">&quot;</span>)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">Model status:  </span>{process.status}<span class="ts">&quot;</span>)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">Profit PR =    </span>{process.objective_value:<span class="ts">.4f</span>}<span class="ts">  [10^3 $/hr]\n</span><span class="ts">&quot;</span>)
+
+<span class="tb">print</span>(<span class="ts">&quot;Selected processes:&quot;</span>)
+<span class="tk">for</span> name, y <span class="tk">in</span> [(<span class="ts">&quot;I&quot;</span>, YI), (<span class="ts">&quot;II&quot;</span>, YII), (<span class="ts">&quot;III&quot;</span>, YIII)]:
+    <span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">  Process </span>{name:<span class="ts">&lt;4</span>}<span class="ts"> Y = </span>{<span class="tb">round</span>(y.toValue())}<span class="ts">&quot;</span>)
+
+<span class="tb">print</span>(<span class="ts">&quot;\nFlows [ton/hr]:&quot;</span>)
+<span class="tk">for</span> v <span class="tk">in</span> [AII, AIII, BII, BIII, BP, BI, CI]:
+    <span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">  </span>{v.name:<span class="ts">&lt;5</span>}<span class="ts"> = </span>{v.toValue():<span class="ts">.4f</span>}<span class="ts">&quot;</span>)</code></pre></div>
+
+  <h3>6.4 Výsledok</h3>
+  <div class="code"><span class="lang">výstup</span><button class="copy" type="button">Kopírovať</button><pre><code>Solver:        DICOPT
+Model status:  ModelStatus.Integer
+Profit PR =    1.9231  [10^3 $/hr]
+
+Selected processes:
+  Process I    Y = 1
+  Process II   Y = 0
+  Process III  Y = 1
+
+Flows [ton/hr]:
+  AII   = 0.0000
+  AIII  = 1.5242
+  BII   = 0.0000
+  BIII  = 1.1111
+  BP    = 0.0000
+  BI    = 1.1111
+  CI    = 1.0000
+
+Hand check: AIII = 1.5242, PR = 1.9231</code></pre></div>
+  <p><b>Optimum: postaviť procesy I a III, B nekupovať, zisk 1.923 · 10³ $/h.</b> Ručná kontrola:</p>
+  <ul>
+    <li><i>C</i><sub>I</sub> = 1 (vyrába sa naplno podľa dopytu),</li>
+    <li><i>B</i><sub>I</sub> = <i>C</i><sub>I</sub> / 0.9 = 1.111 t/h, celé z procesu III,</li>
+    <li>1.111 = 1.2 · ln(1 + <i>A</i><sub>III</sub>) ⇒ <i>A</i><sub>III</sub> = e<sup>0.926</sup> − 1 = 1.524 t/h,</li>
+    <li><i>PR</i> = 11 − 3.5 − 1.5 − 1.2 · 1.111 − 1.8 · 1.524 = <b>1.923</b>.</li>
+  </ul>
+  <p>Prečo práve III a nie II? Proces III má o 0.5 vyšší fixný náklad, ale vďaka vyššiemu výťažku spotrebuje na 1.111 t B len 1.524 t A namiesto 2.038 t. Úspora na surovine (0.92) a nižší variabilný náklad prevážia vyšší fixný náklad. Nákup B za 7 · 10³ $/t je príliš drahý: samotný proces I s nákupom B by bol stratový (−0.278). Vyrábať naplno sa oplatí, lebo marginálny náklad na tonu C cez proces III (asi 5.5) je nižší ako marža 11.</p>
+
+  <details class="full"><summary>Celý skript <code>procsel_gamspy.py</code></summary><div class="code"><span class="lang">procsel_gamspy.py</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="ts">r&quot;&quot;&quot;
+Optimal Selection of Processes  (MINLP)  -  GAMSPy version
+==========================================================
+Source: I. E. Grossmann, &quot;Optimal Selection of Processes&quot; (PROCSEL.GMS),
+        a modified version of Kocis &amp; Grossmann, I&amp;EC Research 26, 1869 (1987).
+
+Superstructure:
+
+    A --&gt; [ II  ] --BII--\
+                          \        BP (purchased B)
+                           \       |
+                            +----&gt; BI --&gt; [ I ] --&gt; CI
+                           /
+    A --&gt; [ III ] --BIII-/
+
+Decision: which processes to build (binary YI, YII, YIII) and at what
+production levels (continuous flows) in order to maximise profit PR
+[10^3 $/hr].
+
+Install:   pip install gamspy
+Optional:  gamspy install solver dicopt   (solver used in the original text;
+           without it the bundled MINLP solver SBB is used)
+Run:       python procsel_gamspy.py
+&quot;&quot;&quot;</span>
+
+<span class="tk">import</span> math
+
+<span class="tk">import</span> gamspy <span class="tk">as</span> gp
+<span class="tk">from</span> gamspy <span class="tk">import</span> Container, Equation, Model, Sense, Variable
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 0: Container  -  holds all symbols of the model (like one .gms file)</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+m = Container()
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 1: Variables</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Continuous flows [ton/hr], all &gt;= 0  -&gt;  type=&quot;positive&quot;</span>
+AII  = Variable(m, <span class="ts">&quot;AII&quot;</span>,  type=<span class="ts">&quot;positive&quot;</span>, description=<span class="ts">&quot;consumption of A in process II&quot;</span>)
+AIII = Variable(m, <span class="ts">&quot;AIII&quot;</span>, type=<span class="ts">&quot;positive&quot;</span>, description=<span class="ts">&quot;consumption of A in process III&quot;</span>)
+BII  = Variable(m, <span class="ts">&quot;BII&quot;</span>,  type=<span class="ts">&quot;positive&quot;</span>, description=<span class="ts">&quot;production of B in process II&quot;</span>)
+BIII = Variable(m, <span class="ts">&quot;BIII&quot;</span>, type=<span class="ts">&quot;positive&quot;</span>, description=<span class="ts">&quot;production of B in process III&quot;</span>)
+BP   = Variable(m, <span class="ts">&quot;BP&quot;</span>,   type=<span class="ts">&quot;positive&quot;</span>, description=<span class="ts">&quot;B purchased on external market&quot;</span>)
+BI   = Variable(m, <span class="ts">&quot;BI&quot;</span>,   type=<span class="ts">&quot;positive&quot;</span>, description=<span class="ts">&quot;consumption of B in process I&quot;</span>)
+CI   = Variable(m, <span class="ts">&quot;CI&quot;</span>,   type=<span class="ts">&quot;positive&quot;</span>, description=<span class="ts">&quot;production of C in process I&quot;</span>)
+
+<span class="tc"># 0-1 variables: does the process exist?</span>
+YI   = Variable(m, <span class="ts">&quot;YI&quot;</span>,   type=<span class="ts">&quot;binary&quot;</span>, description=<span class="ts">&quot;existence of process I&quot;</span>)
+YII  = Variable(m, <span class="ts">&quot;YII&quot;</span>,  type=<span class="ts">&quot;binary&quot;</span>, description=<span class="ts">&quot;existence of process II&quot;</span>)
+YIII = Variable(m, <span class="ts">&quot;YIII&quot;</span>, type=<span class="ts">&quot;binary&quot;</span>, description=<span class="ts">&quot;existence of process III&quot;</span>)
+
+<span class="tc"># Demand for C: max. 1 ton/hr  (a variable bound, not an equation)</span>
+CI.up = <span class="tn">1</span>
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 2: Equations</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># (1) Input-output relations of the processes</span>
+E1 = Equation(m, <span class="ts">&quot;E1&quot;</span>, description=<span class="ts">&quot;input-output for process I&quot;</span>)
+E1[...] = CI == <span class="tn">0.9</span> * BI
+
+E2 = Equation(m, <span class="ts">&quot;E2&quot;</span>, description=<span class="ts">&quot;input-output for process II&quot;</span>)
+E2[...] = BII == gp.math.log(<span class="tn">1</span> + AII)                 <span class="tc"># nonlinear</span>
+
+E3 = Equation(m, <span class="ts">&quot;E3&quot;</span>, description=<span class="ts">&quot;input-output for process III&quot;</span>)
+E3[...] = BIII == <span class="tn">1.2</span> * gp.math.log(<span class="tn">1</span> + AIII)         <span class="tc"># nonlinear</span>
+
+<span class="tc"># (2) Mass balance for B at the mixing node</span>
+E4 = Equation(m, <span class="ts">&quot;E4&quot;</span>, description=<span class="ts">&quot;mass balance for chemical B&quot;</span>)
+E4[...] = BI == BII + BIII + BP
+
+<span class="tc"># (6) Logical (capacity) constraints: Y = 0  -&gt;  flow forced to 0</span>
+E5 = Equation(m, <span class="ts">&quot;E5&quot;</span>, description=<span class="ts">&quot;logical constraint for process II&quot;</span>)
+E5[...] = BII &lt;= <span class="tn">4</span> * YII
+
+E6 = Equation(m, <span class="ts">&quot;E6&quot;</span>, description=<span class="ts">&quot;logical constraint for process III&quot;</span>)
+E6[...] = BIII &lt;= <span class="tn">5</span> * YIII
+
+E7 = Equation(m, <span class="ts">&quot;E7&quot;</span>, description=<span class="ts">&quot;logical constraint for process I&quot;</span>)
+E7[...] = CI &lt;= <span class="tn">2</span> * YI
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 3: Objective - profit [10^3 $/hr]</span>
+<span class="tc">#   sales of C         13 CI</span>
+<span class="tc">#   purchase of B     - 7 BP</span>
+<span class="tc">#   purchase of A     - 1.8 (AII + AIII)</span>
+<span class="tc">#   investment        -(3.5 YI + 2 CI) - (YII + BII) - (1.5 YIII + 1.2 BIII)</span>
+<span class="tc"># In GAMSPy the objective can be given directly as an expression,</span>
+<span class="tc"># no separate PR variable / OBJ equation is needed.</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+profit = (
+    <span class="tn">11</span> * CI
+    - <span class="tn">3.5</span> * YI - YII - BII - <span class="tn">1.5</span> * YIII - <span class="tn">1.2</span> * BIII
+    - <span class="tn">7</span> * BP
+    - <span class="tn">1.8</span> * AII - <span class="tn">1.8</span> * AIII
+)
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 4: Model and solve</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+process = Model(
+    m,
+    name=<span class="ts">&quot;process&quot;</span>,
+    equations=m.getEquations(),
+    problem=<span class="ts">&quot;MINLP&quot;</span>,
+    sense=Sense.MAX,
+    objective=profit,
+)
+
+<span class="tc"># DICOPT as in the original text, fall back to SBB if it is not installed</span>
+solver = <span class="ts">&quot;DICOPT&quot;</span> <span class="tk">if</span> <span class="ts">&quot;DICOPT&quot;</span> <span class="tk">in</span> gp.utils.getInstalledSolvers(m.system_directory) <span class="tk">else</span> <span class="ts">&quot;SBB&quot;</span>
+
+process.solve(
+    solver=solver,
+    options=gp.Options(relative_optimality_gap=<span class="tn">0</span>, iteration_limit=<span class="tn">1000</span>, time_limit=<span class="tn">1000</span>),
+    <span class="tc"># output=sys.stdout,   # uncomment to see the DICOPT iteration log</span>
+)
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 5: Results</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">Solver:        </span>{solver}<span class="ts">&quot;</span>)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">Model status:  </span>{process.status}<span class="ts">&quot;</span>)
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">Profit PR =    </span>{process.objective_value:<span class="ts">.4f</span>}<span class="ts">  [10^3 $/hr]\n</span><span class="ts">&quot;</span>)
+
+<span class="tb">print</span>(<span class="ts">&quot;Selected processes:&quot;</span>)
+<span class="tk">for</span> name, y <span class="tk">in</span> [(<span class="ts">&quot;I&quot;</span>, YI), (<span class="ts">&quot;II&quot;</span>, YII), (<span class="ts">&quot;III&quot;</span>, YIII)]:
+    <span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">  Process </span>{name:<span class="ts">&lt;4</span>}<span class="ts"> Y = </span>{<span class="tb">round</span>(y.toValue())}<span class="ts">&quot;</span>)
+
+<span class="tb">print</span>(<span class="ts">&quot;\nFlows [ton/hr]:&quot;</span>)
+<span class="tk">for</span> v <span class="tk">in</span> [AII, AIII, BII, BIII, BP, BI, CI]:
+    <span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">  </span>{v.name:<span class="ts">&lt;5</span>}<span class="ts"> = </span>{v.toValue():<span class="ts">.4f</span>}<span class="ts">&quot;</span>)
+
+<span class="tc"># Hand check of the optimum (processes I + III, CI = 1):</span>
+<span class="tc">#   BI = 1/0.9 = 1.111,  AIII = exp(BI/1.2) - 1 = 1.524</span>
+<span class="tc">#   PR = 11 - 3.5 - 1.5 - 1.2*1.111 - 1.8*1.524 = 1.923</span>
+bi = <span class="tn">1</span> / <span class="tn">0.9</span>
+aiii = math.exp(bi / <span class="tn">1.2</span>) - <span class="tn">1</span>
+<span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">\nHand check: AIII = </span>{aiii:<span class="ts">.4f</span>}<span class="ts">, PR = </span>{<span class="tn">11</span> - <span class="tn">3.5</span> - <span class="tn">1.5</span> - <span class="tn">1.2</span>*bi - <span class="tn">1.8</span>*aiii:<span class="ts">.4f</span>}<span class="ts">&quot;</span>)</code></pre></div></details>
+</section>
+
+<section class="band txt" id="analyza">
+  <h2>7 Analýza citlivosti: keď sa zmenia ceny a náklady</h2>
+  <p>Optimálna konfigurácia platí len pre zadané údaje. Keď sa zmení cena, kapacita alebo náklad, optimálny môže byť iný variant. Na rozdiel od spojitých úloh sa riešenie MINLP <b>mení skokovo</b>: kým parameter neprekročí prah, konfigurácia ostáva rovnaká; po prekročení sa zmení celá štruktúra, nielen prietoky.</p>
+
+  <h3>7.1 Parametre v GAMSPy</h3>
+  <p>Aby sa model dal riešiť opakovane s inými údajmi, čísla v účelovej funkcii nahradíme <b>parametrami</b> (<code>Parameter</code>). Model sa zostaví raz; pre nový scenár sa len zmenia hodnoty cez <code>setRecords</code> a zavolá sa znova <code>solve</code>.</p>
+  <div class="code"><span class="lang">python</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 1: Parameters (input data) - base values from Table 1</span>
+<span class="tc">#   prices in 10^3 $/ton, fixed costs in 10^3 $/hr, variable costs in 10^3 $/ton</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+BASE = {
+    <span class="ts">&quot;pA&quot;</span>: <span class="tn">1.8</span>,    <span class="tc"># price of raw material A</span>
+    <span class="ts">&quot;pB&quot;</span>: <span class="tn">7.0</span>,    <span class="tc"># price of purchased B</span>
+    <span class="ts">&quot;pC&quot;</span>: <span class="tn">13.0</span>,   <span class="tc"># selling price of product C</span>
+    <span class="ts">&quot;fI&quot;</span>: <span class="tn">3.5</span>,    <span class="tc"># fixed investment cost, process I</span>
+    <span class="ts">&quot;fII&quot;</span>: <span class="tn">1.0</span>,   <span class="tc"># fixed investment cost, process II</span>
+    <span class="ts">&quot;fIII&quot;</span>: <span class="tn">1.5</span>,  <span class="tc"># fixed investment cost, process III</span>
+    <span class="ts">&quot;vI&quot;</span>: <span class="tn">2.0</span>,    <span class="tc"># variable cost per ton of C, process I</span>
+    <span class="ts">&quot;vII&quot;</span>: <span class="tn">1.0</span>,   <span class="tc"># variable cost per ton of B, process II</span>
+    <span class="ts">&quot;vIII&quot;</span>: <span class="tn">1.2</span>,  <span class="tc"># variable cost per ton of B, process III</span>
+}
+par = {name: Parameter(m, name, records=value) <span class="tk">for</span> name, value <span class="tk">in</span> BASE.items()}
+pA, pB, pC = par[<span class="ts">&quot;pA&quot;</span>], par[<span class="ts">&quot;pB&quot;</span>], par[<span class="ts">&quot;pC&quot;</span>]
+fI, fII, fIII = par[<span class="ts">&quot;fI&quot;</span>], par[<span class="ts">&quot;fII&quot;</span>], par[<span class="ts">&quot;fIII&quot;</span>]
+vI, vII, vIII = par[<span class="ts">&quot;vI&quot;</span>], par[<span class="ts">&quot;vII&quot;</span>], par[<span class="ts">&quot;vIII&quot;</span>]</code></pre></div>
+  <div class="code"><span class="lang">python</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 4: Objective written with parameters instead of numbers</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+profit = (
+    pC * CI                       <span class="tc"># sales of C</span>
+    - pB * BP                     <span class="tc"># purchase of B</span>
+    - pA * (AII + AIII)           <span class="tc"># purchase of A</span>
+    - (fI * YI + vI * CI)         <span class="tc"># investment, process I</span>
+    - (fII * YII + vII * BII)     <span class="tc"># investment, process II</span>
+    - (fIII * YIII + vIII * BIII) <span class="tc"># investment, process III</span>
+)
+
+process = Model(m, <span class="ts">&quot;process&quot;</span>, equations=m.getEquations(), problem=<span class="ts">&quot;MINLP&quot;</span>,
+                sense=Sense.MAX, objective=profit)
+
+SOLVER = <span class="ts">&quot;DICOPT&quot;</span> <span class="tk">if</span> <span class="ts">&quot;DICOPT&quot;</span> <span class="tk">in</span> gp.utils.getInstalledSolvers(m.system_directory) <span class="tk">else</span> <span class="ts">&quot;SBB&quot;</span>
+OPTS = gp.Options(relative_optimality_gap=<span class="tn">0</span>)
+
+<span class="tc"># DICOPT stopping rule:</span>
+<span class="tc">#   2 = default, stop as soon as the NLP subproblem gets worse (fast, heuristic)</span>
+<span class="tc">#   1 = stop only when the bounds cross (more iterations, more reliable)</span>
+<span class="tc"># With the default, DICOPT returns 1.938 instead of the true optimum 1.944</span>
+<span class="tc"># for price B = 5. Change to 1 and run again to see the difference.</span>
+DICOPT_STOP = <span class="tn">2</span>
+SOLVER_OPTS = {<span class="ts">&quot;stop&quot;</span>: DICOPT_STOP} <span class="tk">if</span> SOLVER == <span class="ts">&quot;DICOPT&quot;</span> <span class="tk">else</span> <span class="tk">None</span>
+
+
+<span class="tk">def</span> solve_case(**changes):
+    <span class="ts">&quot;&quot;&quot;Set parameters (base values + changes), solve, return the results.&quot;&quot;&quot;</span>
+    <span class="tk">for</span> name, value <span class="tk">in</span> {**BASE, **changes}.items():
+        par[name].setRecords(value)
+    process.solve(solver=SOLVER, options=OPTS, solver_options=SOLVER_OPTS)
+    built = [n <span class="tk">for</span> n, y <span class="tk">in</span> ((<span class="ts">&quot;I&quot;</span>, YI), (<span class="ts">&quot;II&quot;</span>, YII), (<span class="ts">&quot;III&quot;</span>, YIII)) <span class="tk">if</span> y.toValue() &gt; <span class="tn">0.5</span>]
+    config = <span class="ts">&quot; + &quot;</span>.join(built) <span class="tk">if</span> built <span class="tk">else</span> <span class="ts">&quot;nothing&quot;</span>
+    <span class="tk">if</span> BP.toValue() &gt; <span class="tn">1e-6</span>:
+        config += <span class="ts">&quot; + buy B&quot;</span>
+    <span class="tk">return</span> {
+        <span class="ts">&quot;profit&quot;</span>: process.objective_value,
+        <span class="ts">&quot;config&quot;</span>: config,
+        <span class="ts">&quot;CI&quot;</span>: CI.toValue(), <span class="ts">&quot;BP&quot;</span>: BP.toValue(),
+        <span class="ts">&quot;BII&quot;</span>: BII.toValue(), <span class="ts">&quot;BIII&quot;</span>: BIII.toValue(),
+    }</code></pre></div>
+  <p>Funkcia <code>enumerate_all</code> slúži ako kontrola: postupne zafixuje všetkých 8 kombinácií <i>Y</i> (<code>.fx</code>) a vyberie najlepšiu. Pri malých modeloch tak overíme, či riešič našiel globálne optimum.</p>
+  <div class="code"><span class="lang">python</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tk">def</span> enumerate_all(**changes):
+    <span class="ts">&quot;&quot;&quot;Check: fix all 2^3 combinations of YI, YII, YIII and solve each one.
+    The best of them is the guaranteed global optimum (possible only for
+    small models). DICOPT may stop too early because of its default
+    stopping rule (stop on worsening NLP), and the equalities with LOG
+    make the model nonconvex.&quot;&quot;&quot;</span>
+    <span class="tk">import</span> itertools
+    Ys = (YI, YII, YIII)
+    best = <span class="tk">None</span>
+    <span class="tk">for</span> combo <span class="tk">in</span> itertools.product([<span class="tn">0</span>, <span class="tn">1</span>], repeat=<span class="tn">3</span>):
+        <span class="tk">for</span> y, val <span class="tk">in</span> <span class="tb">zip</span>(Ys, combo):
+            y.fx = val
+        r = solve_case(**changes)
+        <span class="tk">if</span> r[<span class="ts">&quot;profit&quot;</span>] <span class="tk">is</span> <span class="tk">not</span> <span class="tk">None</span> <span class="tk">and</span> (best <span class="tk">is</span> <span class="tk">None</span> <span class="tk">or</span> r[<span class="ts">&quot;profit&quot;</span>] &gt; best[<span class="ts">&quot;profit&quot;</span>] + <span class="tn">1e-9</span>):
+            best = r
+    <span class="tk">for</span> y <span class="tk">in</span> Ys:          <span class="tc"># release the binaries again</span>
+        y.lo, y.up = <span class="tn">0</span>, <span class="tn">1</span>
+    <span class="tk">return</span> best</code></pre></div>
+
+  <h3>7.2 Výsledky scenárov</h3>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>Scenár</th><th>Optimálny variant</th><th class="n">Zisk [10³ $/h]</th><th>Komentár</th></tr></thead>
+    <tbody>
+      <tr><td>základ</td><td>I + III</td><td class="n">1.923</td><td></td></tr>
+      <tr><td>cena C = 11</td><td>nič nestavať</td><td class="n">0.000</td><td>každá výroba je stratová (I + III: −0.077)</td></tr>
+      <tr><td>cena B = 5</td><td>I + nákup B</td><td class="n">1.944</td><td>DICOPT s <code>stop = 2</code> vráti I + II + nákup B (1.938)</td></tr>
+      <tr><td>cena A = 0.5</td><td>I + II</td><td class="n">4.370</td><td>lacné A zvýhodní lacnejší proces II</td></tr>
+      <tr><td>cena A = 3.0</td><td>I + III + nákup B</td><td class="n">0.120</td><td>časť B sa oplatí dokúpiť</td></tr>
+      <tr><td>fixný náklad III = 2.5</td><td>I + II</td><td class="n">1.721</td><td>náhradníkom je proces II</td></tr>
+      <tr><td>variabilný náklad III = 2.0</td><td>I + II</td><td class="n">1.721</td><td></td></tr>
+      <tr><td>cena A = 3.0 a B = 6.0</td><td>I + nákup B</td><td class="n">0.833</td><td></td></tr>
+    </tbody></table></div>
+
+  <h3>7.3 Prahové hodnoty</h3>
+  <p>Pri ostatných parametroch na základných hodnotách sa optimum prepína takto:</p>
+  <div class="scroll"><table class="data">
+    <thead><tr><th>Parameter</th><th class="n">Prah</th><th>Zmena optima</th></tr></thead>
+    <tbody>
+      <tr><td>cena A</td><td class="n">1.41</td><td>pod ňou I + II, nad ňou I + III</td></tr>
+      <tr><td>cena A</td><td class="n">2.76</td><td>nad ňou I + III + čiastočný nákup B</td></tr>
+      <tr><td>cena A</td><td class="n">3.09</td><td>nad ňou nič nestavať</td></tr>
+      <tr><td>cena B</td><td class="n">5.01 – 5.05</td><td>pod 5.01 len nákup B; v úzkom pásme I + II + nákup B; nad 5.05 I + III</td></tr>
+      <tr><td>cena C</td><td class="n">11.08</td><td>pod ňou nič nestavať</td></tr>
+      <tr><td>fixný náklad I</td><td class="n">5.42</td><td>nad ním nič nestavať</td></tr>
+      <tr><td>fixný náklad II</td><td class="n">0.80</td><td>pod ním I + II namiesto I + III</td></tr>
+      <tr><td>fixný náklad III</td><td class="n">1.70</td><td>nad ním I + II namiesto I + III</td></tr>
+      <tr><td>variabilný náklad III</td><td class="n">1.38</td><td>nad ním I + II namiesto I + III</td></tr>
+    </tbody></table></div>
+  <p class="note">V blízkosti prahov sa zisky viacerých variantov líšia veľmi málo (pri cene B = 5 o menej ako 1 %). Rozhodnutie je tam citlivé na neistotu v cenách, a práve tam aj heuristické riešiče najčastejšie zlyhávajú. V praxi sa preto robí analýza citlivosti alebo stochastická optimalizácia.</p>
+  <details class="full"><summary>Celý skript <code>procsel_gamspy_scenarios.py</code></summary><div class="code"><span class="lang">procsel_gamspy_scenarios.py</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="ts">r&quot;&quot;&quot;
+Optimal Selection of Processes (MINLP) - GAMSPy, parametric version
+===================================================================
+Same model as procsel_gamspy.py, but all prices and investment costs are
+GAMSPy Parameters. The model is built ONCE; for each scenario we only change
+parameter values and solve again. This shows how the optimal process
+configuration (which processes are built) changes with the input data.
+
+    A --&gt; [ II  ] --BII--\        BP (purchased B)
+                          +----&gt; BI --&gt; [ I ] --&gt; CI
+    A --&gt; [ III ] --BIII-/
+
+Run:  python procsel_gamspy_scenarios.py
+&quot;&quot;&quot;</span>
+
+<span class="tk">import</span> gamspy <span class="tk">as</span> gp
+<span class="tk">from</span> gamspy <span class="tk">import</span> Container, Equation, Model, Parameter, Sense, Variable
+
+m = Container()
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 1: Parameters (input data) - base values from Table 1</span>
+<span class="tc">#   prices in 10^3 $/ton, fixed costs in 10^3 $/hr, variable costs in 10^3 $/ton</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+BASE = {
+    <span class="ts">&quot;pA&quot;</span>: <span class="tn">1.8</span>,    <span class="tc"># price of raw material A</span>
+    <span class="ts">&quot;pB&quot;</span>: <span class="tn">7.0</span>,    <span class="tc"># price of purchased B</span>
+    <span class="ts">&quot;pC&quot;</span>: <span class="tn">13.0</span>,   <span class="tc"># selling price of product C</span>
+    <span class="ts">&quot;fI&quot;</span>: <span class="tn">3.5</span>,    <span class="tc"># fixed investment cost, process I</span>
+    <span class="ts">&quot;fII&quot;</span>: <span class="tn">1.0</span>,   <span class="tc"># fixed investment cost, process II</span>
+    <span class="ts">&quot;fIII&quot;</span>: <span class="tn">1.5</span>,  <span class="tc"># fixed investment cost, process III</span>
+    <span class="ts">&quot;vI&quot;</span>: <span class="tn">2.0</span>,    <span class="tc"># variable cost per ton of C, process I</span>
+    <span class="ts">&quot;vII&quot;</span>: <span class="tn">1.0</span>,   <span class="tc"># variable cost per ton of B, process II</span>
+    <span class="ts">&quot;vIII&quot;</span>: <span class="tn">1.2</span>,  <span class="tc"># variable cost per ton of B, process III</span>
+}
+par = {name: Parameter(m, name, records=value) <span class="tk">for</span> name, value <span class="tk">in</span> BASE.items()}
+pA, pB, pC = par[<span class="ts">&quot;pA&quot;</span>], par[<span class="ts">&quot;pB&quot;</span>], par[<span class="ts">&quot;pC&quot;</span>]
+fI, fII, fIII = par[<span class="ts">&quot;fI&quot;</span>], par[<span class="ts">&quot;fII&quot;</span>], par[<span class="ts">&quot;fIII&quot;</span>]
+vI, vII, vIII = par[<span class="ts">&quot;vI&quot;</span>], par[<span class="ts">&quot;vII&quot;</span>], par[<span class="ts">&quot;vIII&quot;</span>]
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 2: Variables</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+AII  = Variable(m, <span class="ts">&quot;AII&quot;</span>,  type=<span class="ts">&quot;positive&quot;</span>)
+AIII = Variable(m, <span class="ts">&quot;AIII&quot;</span>, type=<span class="ts">&quot;positive&quot;</span>)
+BII  = Variable(m, <span class="ts">&quot;BII&quot;</span>,  type=<span class="ts">&quot;positive&quot;</span>)
+BIII = Variable(m, <span class="ts">&quot;BIII&quot;</span>, type=<span class="ts">&quot;positive&quot;</span>)
+BP   = Variable(m, <span class="ts">&quot;BP&quot;</span>,   type=<span class="ts">&quot;positive&quot;</span>)
+BI   = Variable(m, <span class="ts">&quot;BI&quot;</span>,   type=<span class="ts">&quot;positive&quot;</span>)
+CI   = Variable(m, <span class="ts">&quot;CI&quot;</span>,   type=<span class="ts">&quot;positive&quot;</span>)
+YI   = Variable(m, <span class="ts">&quot;YI&quot;</span>,   type=<span class="ts">&quot;binary&quot;</span>)
+YII  = Variable(m, <span class="ts">&quot;YII&quot;</span>,  type=<span class="ts">&quot;binary&quot;</span>)
+YIII = Variable(m, <span class="ts">&quot;YIII&quot;</span>, type=<span class="ts">&quot;binary&quot;</span>)
+CI.up = <span class="tn">1</span>  <span class="tc"># demand for C</span>
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 3: Equations (identical to the base model)</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+E1 = Equation(m, <span class="ts">&quot;E1&quot;</span>); E1[...] = CI == <span class="tn">0.9</span> * BI
+E2 = Equation(m, <span class="ts">&quot;E2&quot;</span>); E2[...] = BII == gp.math.log(<span class="tn">1</span> + AII)
+E3 = Equation(m, <span class="ts">&quot;E3&quot;</span>); E3[...] = BIII == <span class="tn">1.2</span> * gp.math.log(<span class="tn">1</span> + AIII)
+E4 = Equation(m, <span class="ts">&quot;E4&quot;</span>); E4[...] = BI == BII + BIII + BP
+E5 = Equation(m, <span class="ts">&quot;E5&quot;</span>); E5[...] = BII &lt;= <span class="tn">4</span> * YII
+E6 = Equation(m, <span class="ts">&quot;E6&quot;</span>); E6[...] = BIII &lt;= <span class="tn">5</span> * YIII
+E7 = Equation(m, <span class="ts">&quot;E7&quot;</span>); E7[...] = CI &lt;= <span class="tn">2</span> * YI
+
+<span class="tc"># ---------------------------------------------------------------------------</span>
+<span class="tc"># Step 4: Objective written with parameters instead of numbers</span>
+<span class="tc"># ---------------------------------------------------------------------------</span>
+profit = (
+    pC * CI                       <span class="tc"># sales of C</span>
+    - pB * BP                     <span class="tc"># purchase of B</span>
+    - pA * (AII + AIII)           <span class="tc"># purchase of A</span>
+    - (fI * YI + vI * CI)         <span class="tc"># investment, process I</span>
+    - (fII * YII + vII * BII)     <span class="tc"># investment, process II</span>
+    - (fIII * YIII + vIII * BIII) <span class="tc"># investment, process III</span>
+)
+
+process = Model(m, <span class="ts">&quot;process&quot;</span>, equations=m.getEquations(), problem=<span class="ts">&quot;MINLP&quot;</span>,
+                sense=Sense.MAX, objective=profit)
+
+SOLVER = <span class="ts">&quot;DICOPT&quot;</span> <span class="tk">if</span> <span class="ts">&quot;DICOPT&quot;</span> <span class="tk">in</span> gp.utils.getInstalledSolvers(m.system_directory) <span class="tk">else</span> <span class="ts">&quot;SBB&quot;</span>
+OPTS = gp.Options(relative_optimality_gap=<span class="tn">0</span>)
+
+<span class="tc"># DICOPT stopping rule:</span>
+<span class="tc">#   2 = default, stop as soon as the NLP subproblem gets worse (fast, heuristic)</span>
+<span class="tc">#   1 = stop only when the bounds cross (more iterations, more reliable)</span>
+<span class="tc"># With the default, DICOPT returns 1.938 instead of the true optimum 1.944</span>
+<span class="tc"># for price B = 5. Change to 1 and run again to see the difference.</span>
+DICOPT_STOP = <span class="tn">2</span>
+SOLVER_OPTS = {<span class="ts">&quot;stop&quot;</span>: DICOPT_STOP} <span class="tk">if</span> SOLVER == <span class="ts">&quot;DICOPT&quot;</span> <span class="tk">else</span> <span class="tk">None</span>
+
+
+<span class="tk">def</span> solve_case(**changes):
+    <span class="ts">&quot;&quot;&quot;Set parameters (base values + changes), solve, return the results.&quot;&quot;&quot;</span>
+    <span class="tk">for</span> name, value <span class="tk">in</span> {**BASE, **changes}.items():
+        par[name].setRecords(value)
+    process.solve(solver=SOLVER, options=OPTS, solver_options=SOLVER_OPTS)
+    built = [n <span class="tk">for</span> n, y <span class="tk">in</span> ((<span class="ts">&quot;I&quot;</span>, YI), (<span class="ts">&quot;II&quot;</span>, YII), (<span class="ts">&quot;III&quot;</span>, YIII)) <span class="tk">if</span> y.toValue() &gt; <span class="tn">0.5</span>]
+    config = <span class="ts">&quot; + &quot;</span>.join(built) <span class="tk">if</span> built <span class="tk">else</span> <span class="ts">&quot;nothing&quot;</span>
+    <span class="tk">if</span> BP.toValue() &gt; <span class="tn">1e-6</span>:
+        config += <span class="ts">&quot; + buy B&quot;</span>
+    <span class="tk">return</span> {
+        <span class="ts">&quot;profit&quot;</span>: process.objective_value,
+        <span class="ts">&quot;config&quot;</span>: config,
+        <span class="ts">&quot;CI&quot;</span>: CI.toValue(), <span class="ts">&quot;BP&quot;</span>: BP.toValue(),
+        <span class="ts">&quot;BII&quot;</span>: BII.toValue(), <span class="ts">&quot;BIII&quot;</span>: BIII.toValue(),
+    }
+
+
+<span class="tk">def</span> enumerate_all(**changes):
+    <span class="ts">&quot;&quot;&quot;Check: fix all 2^3 combinations of YI, YII, YIII and solve each one.
+    The best of them is the guaranteed global optimum (possible only for
+    small models). DICOPT may stop too early because of its default
+    stopping rule (stop on worsening NLP), and the equalities with LOG
+    make the model nonconvex.&quot;&quot;&quot;</span>
+    <span class="tk">import</span> itertools
+    Ys = (YI, YII, YIII)
+    best = <span class="tk">None</span>
+    <span class="tk">for</span> combo <span class="tk">in</span> itertools.product([<span class="tn">0</span>, <span class="tn">1</span>], repeat=<span class="tn">3</span>):
+        <span class="tk">for</span> y, val <span class="tk">in</span> <span class="tb">zip</span>(Ys, combo):
+            y.fx = val
+        r = solve_case(**changes)
+        <span class="tk">if</span> r[<span class="ts">&quot;profit&quot;</span>] <span class="tk">is</span> <span class="tk">not</span> <span class="tk">None</span> <span class="tk">and</span> (best <span class="tk">is</span> <span class="tk">None</span> <span class="tk">or</span> r[<span class="ts">&quot;profit&quot;</span>] &gt; best[<span class="ts">&quot;profit&quot;</span>] + <span class="tn">1e-9</span>):
+            best = r
+    <span class="tk">for</span> y <span class="tk">in</span> Ys:          <span class="tc"># release the binaries again</span>
+        y.lo, y.up = <span class="tn">0</span>, <span class="tn">1</span>
+    <span class="tk">return</span> best
+
+
+<span class="tk">def</span> print_row(label, r):
+    <span class="tb">print</span>(<span class="ts">f&quot;</span>{label:<span class="ts">&lt;28</span>}<span class="ts"> </span>{r[<span class="ts">&#x27;config&#x27;</span>]:<span class="ts">&lt;18</span>}<span class="ts"> </span>{r[<span class="ts">&#x27;profit&#x27;</span>]:<span class="ts">8.3f</span>}<span class="ts">&quot;</span>
+          <span class="ts">f&quot;</span><span class="ts">   CI=</span>{r[<span class="ts">&#x27;CI&#x27;</span>]:<span class="ts">.3f</span>}<span class="ts"> BP=</span>{r[<span class="ts">&#x27;BP&#x27;</span>]:<span class="ts">.3f</span>}<span class="ts"> BII=</span>{r[<span class="ts">&#x27;BII&#x27;</span>]:<span class="ts">.3f</span>}<span class="ts"> BIII=</span>{r[<span class="ts">&#x27;BIII&#x27;</span>]:<span class="ts">.3f</span>}<span class="ts">&quot;</span>)
+
+
+<span class="tk">if</span> __name__ == <span class="ts">&quot;__main__&quot;</span>:
+    <span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">Solver: </span>{SOLVER}<span class="ts">\n</span><span class="ts">&quot;</span>)
+
+    <span class="tc"># --- A) Individual scenarios: change any price or cost here -------------</span>
+    <span class="tb">print</span>(<span class="ts">f&quot;</span>{<span class="ts">&#x27;Scenario&#x27;</span>:<span class="ts">&lt;28</span>}<span class="ts"> </span>{<span class="ts">&#x27;Optimal config&#x27;</span>:<span class="ts">&lt;18</span>}<span class="ts"> </span>{<span class="ts">&#x27;Profit&#x27;</span>:<span class="ts">&gt;8</span>}<span class="ts">&quot;</span>)
+    scenarios = {
+        <span class="ts">&quot;Base case&quot;</span>:                {},
+        <span class="ts">&quot;Ex. 1a: price C = 11&quot;</span>:     {<span class="ts">&quot;pC&quot;</span>: <span class="tn">11.0</span>},
+        <span class="ts">&quot;Ex. 1b: price B = 5&quot;</span>:      {<span class="ts">&quot;pB&quot;</span>: <span class="tn">5.0</span>},
+        <span class="ts">&quot;Price A = 3.0&quot;</span>:            {<span class="ts">&quot;pA&quot;</span>: <span class="tn">3.0</span>},
+        <span class="ts">&quot;Price A = 0.5&quot;</span>:            {<span class="ts">&quot;pA&quot;</span>: <span class="tn">0.5</span>},
+        <span class="ts">&quot;Fixed cost III = 2.5&quot;</span>:     {<span class="ts">&quot;fIII&quot;</span>: <span class="tn">2.5</span>},
+        <span class="ts">&quot;Variable cost III = 2.0&quot;</span>:  {<span class="ts">&quot;vIII&quot;</span>: <span class="tn">2.0</span>},
+        <span class="ts">&quot;A = 3.0 and B = 6.0&quot;</span>:      {<span class="ts">&quot;pA&quot;</span>: <span class="tn">3.0</span>, <span class="ts">&quot;pB&quot;</span>: <span class="tn">6.0</span>},
+    }
+    <span class="tk">for</span> label, changes <span class="tk">in</span> scenarios.items():
+        r = solve_case(**changes)
+        print_row(label, r)
+        g = enumerate_all(**changes)
+        <span class="tk">if</span> g[<span class="ts">&quot;profit&quot;</span>] &gt; r[<span class="ts">&quot;profit&quot;</span>] + <span class="tn">1e-4</span>:
+            print_row(<span class="ts">&quot;  !! global (enumeration)&quot;</span>, g)
+
+    <span class="tc"># --- B) Sweep: one parameter changed step by step -----------------------</span>
+    <span class="tk">def</span> sweep(name, values):
+        <span class="tb">print</span>(<span class="ts">f&quot;</span><span class="ts">\nSweep of </span>{name}<span class="ts">:</span><span class="ts">&quot;</span>)
+        last = <span class="tk">None</span>
+        <span class="tk">for</span> v <span class="tk">in</span> values:
+            r = solve_case(**{name: v})
+            mark = <span class="ts">&quot;   &lt;-- configuration changes&quot;</span> <span class="tk">if</span> last <span class="tk">and</span> r[<span class="ts">&quot;config&quot;</span>] != last <span class="tk">else</span> <span class="ts">&quot;&quot;</span>
+            print_row(<span class="ts">f&quot;</span><span class="ts">  </span>{name}<span class="ts"> = </span>{v:<span class="ts">.2f</span>}<span class="ts">&quot;</span>, r)
+            <span class="tk">if</span> mark:
+                <span class="tb">print</span>(mark)
+            g = enumerate_all(**{name: v})
+            <span class="tk">if</span> g[<span class="ts">&quot;profit&quot;</span>] &gt; r[<span class="ts">&quot;profit&quot;</span>] + <span class="tn">1e-4</span>:
+                print_row(<span class="ts">&quot;    !! global (enumeration)&quot;</span>, g)
+            last = r[<span class="ts">&quot;config&quot;</span>]
+
+    sweep(<span class="ts">&quot;pB&quot;</span>, [<span class="tn">7.0</span>, <span class="tn">6.5</span>, <span class="tn">6.0</span>, <span class="tn">5.5</span>, <span class="tn">5.0</span>, <span class="tn">4.5</span>, <span class="tn">4.0</span>])
+    sweep(<span class="ts">&quot;pA&quot;</span>, [<span class="tn">0.5</span>, <span class="tn">1.0</span>, <span class="tn">1.8</span>, <span class="tn">2.5</span>, <span class="tn">3.0</span>, <span class="tn">3.5</span>, <span class="tn">4.0</span>])
+    sweep(<span class="ts">&quot;fIII&quot;</span>, [<span class="tn">0.5</span>, <span class="tn">1.0</span>, <span class="tn">1.5</span>, <span class="tn">2.0</span>, <span class="tn">2.5</span>, <span class="tn">3.0</span>])</code></pre></div></details>
+</section>
+
+<section class="band ia">
+  <h2 id="interaktivne">8 Interaktívny model</h2>
+  <p class="mute">Model z kapitol 4 až 7 na vyskúšanie. Posuvníky sú priamo pri vstupoch, procesoch a výstupe; farebné sú prvky, ktoré sa v optime používajú, sivé tie, ktoré nie. Výpočet prejde všetkých 8 kombinácií procesov a pre každú presne optimalizuje prietoky, takže zobrazené riešenie je vždy globálne optimum. Jednotky: ceny v 10³ $/t, fixné náklady v 10³ $/h, variabilné náklady v 10³ $/t produktu procesu, prietoky v t/h.</p>
+  <div class="verdict">
+    <div><div class="mute">Optimálny variant</div><div class="big" id="vCfg">–</div></div>
+    <div><div class="mute">Zisk [10³ $/h]</div><div class="big" id="vPr">–</div></div>
+    <div class="btns" id="pre"></div>
+  </div>
+
+  <div id="flow">
+    <svg id="wires" aria-hidden="true"></svg>
+    <div class="u" id="cA"><header><b>Surovina A</b><small id="tA"></small></header><div class="bd">
+      <div data-sl="pA"></div>
+      <div class="fx"><div><span>→ II</span><span>AII = <b id="xAII"></b></span></div>
+      <div><span>→ III</span><span>AIII = <b id="xAIII"></b></span></div>
+      <div><span>nákup A</span><span id="kA"></span></div></div></div></div>
+
+    <div class="u" id="cII"><header><b>Proces II</b><small id="tII"></small></header><div class="bd">
+      <div class="eq">BII = ln(1 + AII)<br>kapacita 4 t/h B</div>
+      <div data-sl="fII"></div><div data-sl="vII"></div>
+      <div class="fx"><div><span>výroba B</span><span>BII = <b id="xBII"></b></span></div>
+      <div><span>náklady</span><span id="kII"></span></div></div></div></div>
+
+    <div class="u" id="cIII"><header><b>Proces III</b><small id="tIII"></small></header><div class="bd">
+      <div class="eq">BIII = 1.2 ln(1 + AIII)<br>kapacita 5 t/h B</div>
+      <div data-sl="fIII"></div><div data-sl="vIII"></div>
+      <div class="fx"><div><span>výroba B</span><span>BIII = <b id="xBIII"></b></span></div>
+      <div><span>náklady</span><span id="kIII"></span></div></div></div></div>
+
+    <div class="u" id="cB"><header><b>Nákup B</b><small id="tB"></small></header><div class="bd">
+      <div data-sl="pB"></div>
+      <div class="fx"><div><span>nákup</span><span>BP = <b id="xBP"></b></span></div>
+      <div><span>náklad</span><span id="kB"></span></div></div></div></div>
+
+    <div id="mix"><i></i>BI = <b id="xBI"></b> t/h</div>
+
+    <div class="u" id="cI"><header><b>Proces I</b><small id="tI"></small></header><div class="bd">
+      <div class="eq">CI = 0.9 BI<br>kapacita 2 t/h C</div>
+      <div data-sl="fI"></div><div data-sl="vI"></div>
+      <div class="fx"><div><span>spotreba B</span><span>BI = <b id="xBI2"></b></span></div>
+      <div><span>výroba C</span><span>CI = <b id="xCI"></b></span></div>
+      <div><span>náklady</span><span id="kI"></span></div></div></div></div>
+
+    <div class="u" id="cC"><header><b>Produkt C</b><small id="tC"></small></header><div class="bd">
+      <div data-sl="pC"></div><div data-sl="dem"></div>
+      <div class="fx"><div><span>predané</span><span>CI = <b id="xCI2"></b></span></div>
+      <div><span>tržba</span><span id="kC"></span></div></div></div></div>
+  </div>
+</section>
+
+<section class="band ia two">
+  <div><h3 class="h2like">Rozpis zisku</h3><p class="mute">Optimálny variant, v 10³ $/h.</p><div class="bars" id="bars"></div></div>
+  <div><h3 class="h2like">Všetky varianty</h3><p class="mute">Pre každú kombináciu postavených procesov najlepšie možné prietoky [t/h].</p>
+    <div class="scroll"><table><thead><tr><th>Postavené</th><th>Skutočná konfigurácia</th><th class="n">CI</th><th class="n">BII</th><th class="n">BIII</th><th class="n">BP</th><th class="n">A spolu</th><th class="n">Zisk</th></tr></thead><tbody id="tb"></tbody></table></div></div>
+</section>
+
+<section class="band ia">
+  <h3 class="h2like">Kedy sa optimum prepne</h3>
+  <p class="mute">Zisk hlavných variantov v závislosti od jedného parametra; ostatné ostávajú podľa posuvníkov. Hrubá čiara je najlepší variant, zvislá čiara aktuálna hodnota.</p>
+  <label for="sw" class="mute">Meniť parameter:</label> <select id="sw"></select>
+  <div class="fig"><svg id="ch" aria-label="Graf zisku variantov"></svg></div>
+  <div class="legend" id="lg"></div>
+  <ul class="switch" id="sp"></ul>
+</section>
+
+<section class="band txt" id="cvicenia">
+  <h2>9 Cvičenia</h2>
+  <p>Cvičenia 1 a 3 sa dajú riešiť v interaktívnom modeli (kapitola 8), ostatné v GAMSPy. Riešenia sú skryté pod každou úlohou.</p>
+
+  <div class="ex"><h3>Cvičenie 1: zmena cien</h3>
+  <p>a) Aká je optimálna konfigurácia, ak cena C klesne na 11 · 10³ $/t?<br>b) Aká je optimálna konfigurácia, ak cena B klesne na 5 · 10³ $/t? Porovnajte výsledok DICOPT s predvoleným nastavením a s <code>stop = 1</code>.</p>
+  <details><summary>Riešenie</summary>
+  <p>a) Nestavať nič, zisk 0. Najlepší výrobný variant I + III by mal zisk −0.077. Výroba sa oplatí až od ceny C ≈ 11.08.</p>
+  <p>b) Optimum je <b>I + nákup B</b> so ziskom 1.944: procesy II ani III sa nestavajú. DICOPT s predvoleným <code>stop = 2</code> skončí na I + II + nákup B (1.938), lebo sa zastaví pri prvom zhoršení NLP. S <code>solver_options={"stop": 1}</code> nájde 1.944.</p></details></div>
+
+  <div class="ex"><h3>Cvičenie 2: dvojstupňová cena C</h3>
+  <p>Predpokladajte, že prvá 1 t/h produktu C sa predá za 13 · 10³ $/t a všetko nad toto množstvo už len za 10 · 10³ $/t. Dopyt inak nie je obmedzený (obmedzuje len kapacita procesu I, 2 t/h). Upravte model a nájdite optimum.</p>
+  <details><summary>Nápoveda a riešenie</summary>
+  <p>Rozdeľte výrobu C na dve časti s rôznou cenou: <span class="m"><i>C</i><sub>I</sub> = <i>C</i><sub>1</sub> + <i>C</i><sub>2</sub></span>, <span class="m"><i>C</i><sub>1</sub> ≤ 1</span>. Odstráňte <code>CI.up = 1</code>. Keďže cena prvej časti je vyššia, riešič sám najprv „naplní“ <i>C</i><sub>1</sub>.</p>
+  <div class="code"><span class="lang">doplniť pred krok 4 namiesto pôvodného výrazu profit</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tc"># Two-tier price of C: first 1 t/h at 13, the rest at 10 (10^3 $/t)</span>
+C1 = Variable(m, <span class="ts">&quot;C1&quot;</span>, type=<span class="ts">&quot;positive&quot;</span>, description=<span class="ts">&quot;C sold at 13&quot;</span>)
+C2 = Variable(m, <span class="ts">&quot;C2&quot;</span>, type=<span class="ts">&quot;positive&quot;</span>, description=<span class="ts">&quot;C sold at 10&quot;</span>)
+C1.up = <span class="tn">1</span>
+CI.up = <span class="tn">2</span>            <span class="tc"># replaces CI.up = 1: only the capacity of process I limits C</span>
+
+E8 = Equation(m, <span class="ts">&quot;E8&quot;</span>, description=<span class="ts">&quot;split of product C&quot;</span>)
+E8[...] = CI == C1 + C2
+
+profit = (
+    <span class="tn">13</span> * C1 + <span class="tn">10</span> * C2 - <span class="tn">2</span> * CI          <span class="tc"># sales minus variable cost of process I</span>
+    - <span class="tn">3.5</span> * YI - YII - BII - <span class="tn">1.5</span> * YIII - <span class="tn">1.2</span> * BIII
+    - <span class="tn">7</span> * BP - <span class="tn">1.8</span> * AII - <span class="tn">1.8</span> * AIII
+)</code></pre></div>
+  <p>Výsledok: <b>postaviť všetky tri procesy</b>, <i>C</i><sub>I</sub> = 2 t/h (plná kapacita I), <i>B</i><sub>II</sub> = 0.935, <i>B</i><sub>III</sub> = 1.287, B sa nekupuje, zisk <b>4.274</b>. Pri väčšej výrobe už jeden proces nestačí efektívne: kvôli klesajúcemu výťažku logaritmu je lacnejšie rozdeliť výrobu B medzi II a III, aj keď treba zaplatiť oba fixné náklady. Pre porovnanie: I + III 2.697, I + II 1.968.</p></details></div>
+
+  <div class="ex"><h3>Cvičenie 3: prahové hodnoty</h3>
+  <p>V interaktívnom modeli nájdite: a) pri akej cene A sa prestane oplatiť vyrábať, b) pri akom fixnom náklade procesu III sa optimum prepne na proces II, c) pri akom fixnom náklade procesu I sa neoplatí nič stavať.</p>
+  <details><summary>Riešenie</summary>
+  <p>a) cena A ≈ 3.09, b) fixný náklad III ≈ 1.70, c) fixný náklad I ≈ 5.42. Všetky hodnoty platia pri ostatných parametroch na základných hodnotách. V grafe kapitoly 8 vyberte daný parameter, prah je vypísaný pod grafom.</p></details></div>
+
+  <div class="ex"><h3>Cvičenie 4: konvexná preformulácia</h3>
+  <p>Nahraďte rovnice E2 a E3 nerovnosťami <span class="m"><i>B</i><sub>II</sub> ≤ ln(1 + <i>A</i><sub>II</sub>)</span> a <span class="m"><i>B</i><sub>III</sub> ≤ 1.2 ln(1 + <i>A</i><sub>III</sub>)</span>. Zmení sa výsledok? Prečo sa nerovnosti v optime vyplnia ako rovnosti?</p>
+  <details><summary>Riešenie</summary>
+  <p>Výsledok sa nezmení (I + III, 1.923). Ak by platilo <i>B</i><sub>II</sub> &lt; ln(1 + <i>A</i><sub>II</sub>), dalo by sa znížiť <i>A</i><sub>II</sub> pri rovnakom <i>B</i><sub>II</sub>, a keďže A stojí peniaze, zisk by vzrástol. V optime teda nerovnosť platí ako rovnosť. Funkcia ln je konkávna, takže množina { <i>B</i> ≤ ln(1 + <i>A</i>) } je konvexná: model je konvexné MINLP.</p>
+  <div class="code"><span class="lang">nahradiť rovnice E2 a E3</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tc"># Convex reformulation: equalities with LOG replaced by inequalities</span>
+E2[...] = BII &lt;= gp.math.log(<span class="tn">1</span> + AII)
+E3[...] = BIII &lt;= <span class="tn">1.2</span> * gp.math.log(<span class="tn">1</span> + AIII)</code></pre></div></details></div>
+
+  <div class="ex"><h3>Cvičenie 5: logické podmienky</h3>
+  <p>Vedenie povolí postaviť najviac jeden z procesov II a III. Zapíšte túto podmienku. Ako by ste zapísali podmienku „proces II možno postaviť len vtedy, ak je postavený proces I“?</p>
+  <details><summary>Riešenie</summary>
+  <p>Najviac jeden z dvoch: <span class="m"><i>Y</i><sub>II</sub> + <i>Y</i><sub>III</sub> ≤ 1</span>. Implikácia „II ⇒ I“: <span class="m"><i>Y</i><sub>II</sub> ≤ <i>Y</i><sub>I</sub></span>. V základnom prípade sa optimum nezmení (I + III), ale pri dvojstupňovej cene z cvičenia 2 áno: najlepší je potom I + III so ziskom 2.697.</p>
+  <div class="code"><span class="lang">doplniť pred krok 4</span><button class="copy" type="button">Kopírovať</button><pre><code><span class="tc"># At most one of processes II and III</span>
+E9 = Equation(m, <span class="ts">&quot;E9&quot;</span>, description=<span class="ts">&quot;at most one of II and III&quot;</span>)
+E9[...] = YII + YIII &lt;= <span class="tn">1</span>
+
+<span class="tc"># Process II only if process I exists (implication II =&gt; I)</span>
+E10 = Equation(m, <span class="ts">&quot;E10&quot;</span>, description=<span class="ts">&quot;II requires I&quot;</span>)
+E10[...] = YII &lt;= YI</code></pre></div></details></div>
+</section>
+
+<section class="band txt" id="zhrnutie">
+  <h2>10 Zhrnutie</h2>
+  <ul>
+    <li>Syntéza procesu sa formuluje nad <b>superštruktúrou</b>, ktorá obsahuje všetky uvažované alternatívy. Optimalizácia z nej vyberie najlepšiu podštruktúru.</li>
+    <li><b>Binárne premenné</b> modelujú rozhodnutie postaviť/nepostaviť. S prietokmi ich viažu <b>logické ohraničenia</b> typu <i>x</i> ≤ <i>U</i> · <i>Y</i>; v účelovej funkcii nesú <b>fixné náklady</b>.</li>
+    <li>Nelineárne vzťahy (výťažky, kinetika, termodynamika) spolu s binárnymi premennými vedú na <b>MINLP</b>.</li>
+    <li>DICOPT (vonkajšia aproximácia) a SBB (vetvenie a ohraničovanie) zaručujú globálne optimum len pre konvexné úlohy a pri vhodnom kritériu zastavenia. Výsledok treba overiť: preformulovať model na konvexný, sprísniť kritérium, použiť globálny riešič, alebo pri malých úlohách prepočítať všetky kombinácie.</li>
+    <li>Optimálna štruktúra sa pri zmene cien mení <b>skokovo</b>. Analýza citlivosti ukáže prahy, pri ktorých sa rozhodnutie mení.</li>
+    <li><b>GAMSPy</b> spája modelovací jazyk GAMS s Pythonom: model sa zapíše raz a dá sa riešiť v cykloch, kombinovať s dátami a overovať.</li>
+  </ul>
+  <h3>Literatúra a zdroje</h3>
+  <ul class="refs">
+    <li>Kocis, G. R., Grossmann, I. E. (1987). A Relaxation Strategy for the Structural Optimization of Process Flowsheets. <i>Industrial &amp; Engineering Chemistry Research</i>, 26, 1869–1880.</li>
+    <li>Grossmann, I. E. Optimal Selection of Processes (PROCSEL.GMS), výučbový príklad MINLP.</li>
+    <li>Duran, M. A., Grossmann, I. E. (1986). An outer-approximation algorithm for a class of mixed-integer nonlinear programs. <i>Mathematical Programming</i>, 36, 307–339.</li>
+    <li>Dokumentácia GAMSPy: <a href="https://gamspy.readthedocs.io/">gamspy.readthedocs.io</a></li>
+    <li>Dokumentácia riešiča DICOPT: <a href="https://www.gams.com/latest/docs/S_DICOPT.html">gams.com/latest/docs/S_DICOPT.html</a></li>
+  </ul>
+</section>
+</main>
+<script>
+{
+const P=[
+ {k:'pA',g:'Ceny [10³ $/t]',l:'cena A',c:'cena A',v:1.8,min:0.1,max:5,st:0.05},
+ {k:'pB',g:'Ceny [10³ $/t]',l:'cena B',c:'cena B',v:7,min:1,max:12,st:0.05},
+ {k:'pC',g:'Ceny [10³ $/t]',l:'cena C',c:'cena C',v:13,min:5,max:20,st:0.1},
+ {k:'dem',g:'Trh [t/h]',l:'dopyt po C',c:'max. dopyt',v:1,min:0.1,max:2,st:0.05},
+ {k:'fI',g:'Fixné náklady [10³ $/h]',l:'fixný náklad I',c:'fixný náklad',v:3.5,min:0,max:8,st:0.05},
+ {k:'vI',g:'Variabilné náklady [10³ $/t]',l:'variabilný náklad I',c:'variabilný náklad',v:2,min:0,max:6,st:0.05},
+ {k:'fII',g:'Fixné náklady [10³ $/h]',l:'fixný náklad II',c:'fixný náklad',v:1,min:0,max:5,st:0.05},
+ {k:'vII',g:'Variabilné náklady [10³ $/t]',l:'variabilný náklad II',c:'variabilný náklad',v:1,min:0,max:4,st:0.05},
+ {k:'fIII',g:'Fixné náklady [10³ $/h]',l:'fixný náklad III',c:'fixný náklad',v:1.5,min:0,max:5,st:0.05},
+ {k:'vIII',g:'Variabilné náklady [10³ $/t]',l:'variabilný náklad III',c:'variabilný náklad',v:1.2,min:0,max:4,st:0.05}];
+const base=Object.fromEntries(P.map(p=>[p.k,p.v]));
+const PRE={'Základ':{},'Cvičenie 1a: C = 11':{pC:11},'Cvičenie 1b: B = 5':{pB:5}};
+let S={...base};
+try{const s=JSON.parse(localStorage.getItem('procsel'));if(s)S={...base,...s}}catch(e){}
+const $=id=>document.getElementById(id);
+
+/* --- exact solver for fixed Y: supply cost of B is convex, profit concave in CI --- */
+function supply(D,Y,p){
+  const bII=l=>Y[1]&&l>p.vII+p.pA?Math.min(4,Math.log((l-p.vII)/p.pA)):0;
+  const bIII=l=>Y[2]&&l>p.vIII+p.pA/1.2?Math.min(5,1.2*Math.log(1.2*(l-p.vIII)/p.pA)):0;
+  let x2,x3,bp=0;
+  if(bII(p.pB)+bIII(p.pB)>=D){let lo=0,hi=p.pB;for(let i=0;i<80;i++){const m=(lo+hi)/2;bII(m)+bIII(m)<D?lo=m:hi=m}x2=bII(hi);x3=bIII(hi);
+    const s=x2+x3;if(s>0){x2*=D/s;x3*=D/s}}
+  else{x2=bII(p.pB);x3=bIII(p.pB);bp=D-x2-x3}
+  const a2=Math.expm1(x2),a3=Math.expm1(x3/1.2);
+  return{x2,x3,bp,a2,a3,cost:p.vII*x2+p.vIII*x3+p.pA*(a2+a3)+p.pB*bp};
+}
+function solveY(Y,p){
+  const fix=p.fI*Y[0]+p.fII*Y[1]+p.fIII*Y[2],cmax=Y[0]?Math.min(p.dem,2):0;
+  const f=c=>(p.pC-p.vI)*c-supply(c/0.9,Y,p).cost;
+  let a=0,b=cmax;const g=(Math.sqrt(5)-1)/2;
+  for(let i=0;i<70&&b-a>1e-9;i++){const c=b-g*(b-a),d=a+g*(b-a);f(c)<f(d)?a=c:b=d}
+  let c=(a+b)/2;if(f(cmax)>=f(c))c=cmax;if(f(0)>f(c))c=0;
+  const s=supply(c/0.9,Y,p),e=1e-6;
+  return{Y,c,...s,pr:f(c)-fix,fix,rev:p.pC*c,vI:p.vI*c,
+    real:(c<e?'nič nevyrábať':['I',s.x2>e?'II':'',s.x3>e?'III':'',s.bp>e?'nákup B':''].filter(Boolean).join(' + '))};
+}
+
+const COMB=[[0,0,0],[1,0,0],[1,1,0],[1,0,1],[1,1,1],[0,1,0],[0,0,1],[0,1,1]];
+const nm=Y=>Y.some(Boolean)?['I','II','III'].filter((_,i)=>Y[i]).join(' + '):'nič';
+const solveAll=p=>COMB.map(Y=>solveY(Y,p));
+const best=r=>r.reduce((a,b)=>b.pr>a.pr+1e-9?b:a);
+const f3=x=>(Math.abs(x)<5e-4?0:x).toFixed(3);
+const sg=x=>(x>5e-4?'+':x<-5e-4?'−':'')+Math.abs(x).toFixed(3);
+const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+
+/* --- sliders placed inside the flowsheet units --- */
+document.querySelectorAll('[data-sl]').forEach(d=>{const p=P.find(q=>q.k===d.dataset.sl);d.className='sl';
+  d.innerHTML=`<div class="slh"><label for="s_${p.k}">${p.c}</label><output id="o_${p.k}"></output></div><input type="range" id="s_${p.k}" min="${p.min}" max="${p.max}" step="${p.st}">`});
+for(const p of P){const el=$('s_'+p.k);el.value=S[p.k];el.addEventListener('input',()=>{S[p.k]=+el.value;update()})}
+$('pre').innerHTML=Object.keys(PRE).map(k=>`<button data-pre="${k}">${k}</button>`).join('');
+$('pre').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{S={...base,...PRE[b.dataset.pre]};
+  for(const p of P)$('s_'+p.k).value=S[p.k];update()}));
+const sw=$('sw');sw.innerHTML=P.map(p=>`<option value="${p.k}">${p.l}</option>`).join('');
+sw.value='pB';sw.addEventListener('change',draw);
+
+/* --- wires between the units (wide layout only) --- */
+const flow=$('flow'),wires=$('wires');let B0=null;
+function wire(){
+  if(!B0||getComputedStyle(wires).display==='none')return;
+  const fr=flow.getBoundingClientRect(),q=id=>{const r=$(id).getBoundingClientRect();
+    return{l:r.left-fr.left,r:r.right-fr.left,t:r.top-fr.top,b:r.bottom-fr.top,cx:(r.left+r.right)/2-fr.left,cy:(r.top+r.bottom)/2-fr.top}};
+  const A=q('cA'),II=q('cII'),III=q('cIII'),Bp=q('cB'),M=q('mix'),I=q('cI'),C=q('cC'),e=1e-6,b=B0;
+  const cols={a:'--ca',c2:'--c2',c3:'--c3',c1:'--c1',buy:'--buy',off:'--off'};
+  let s='<defs>'+Object.entries(cols).map(([k,v])=>`<marker id="m_${k}" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="15" markerHeight="15" orient="auto"><path d="M0 0L10 5L0 10z" fill="${css(v)}"/></marker>`).join('')+'</defs>';
+  const W=(d,x,k)=>{const on=x>e,c=on?k:'off';s+=`<path d="${d}" fill="none" stroke="${css(cols[c])}" stroke-width="${on?3+x*4:2}" ${on?'':'stroke-dasharray="6 6"'} stroke-linejoin="round" marker-end="url(#m_${c})"/>`};
+  const g1=(A.r+II.l)/2,g2=II.r+(Bp.l-II.r)/2,g3=(M.r+I.l)/2>I.l-29?I.l-29:(M.r+I.l)/2,g4=(I.r+C.l)/2;
+  W(`M${A.r} ${A.cy-6} H${g1} V${II.cy} H${II.l-2}`,b.a2,'c2');
+  W(`M${A.r} ${A.cy+6} H${g1} V${III.cy} H${III.l-2}`,b.a3,'c3');
+  W(`M${II.r} ${II.cy} H${g2} V${M.cy-6} H${M.l-2}`,b.x2,'c2');
+  W(`M${III.r} ${III.cy} H${g2} V${M.cy+6} H${M.l-2}`,b.x3,'c3');
+  W(`M${Bp.cx} ${Bp.b} V${M.t-2}`,b.bp,'buy');
+  W(`M${M.r} ${M.cy} H${I.l-2}`,b.c/0.9,'c1');
+  W(`M${I.r} ${I.cy} H${C.l-2}`,b.c,'c1');
+  wires.innerHTML=s;
+}
+
+/* --- update everything --- */
+let R;
+function update(){
+  try{localStorage.setItem('procsel',JSON.stringify(S))}catch(e){}
+  for(const p of P)$('o_'+p.k).textContent=(+S[p.k]).toFixed(p.st<0.1?2:1);
+  R=solveAll(S);const b=best(R),e=1e-6;B0=b;
+  $('vCfg').textContent=b.real;const v=$('vPr');v.textContent=f3(b.pr);v.style.color=b.pr>e?css('--good'):css('--ink');
+  const st=(id,on,yes,no)=>{$(id).classList.toggle('on',on);$('t'+id.slice(1)).textContent=on?yes:no};
+  st('cA',b.a2+b.a3>e,'používa sa','nepoužíva sa');st('cII',b.x2>e,'postavený','nepostavený');
+  st('cIII',b.x3>e,'postavený','nepostavený');st('cB',b.bp>e,'nakupuje sa','nenakupuje sa');
+  st('cI',b.c>e,'postavený','nepostavený');st('cC',b.c>e,'vyrába sa','nevyrába sa');
+  const t=(id,x)=>$(id).textContent=f3(x);
+  t('xAII',b.a2);t('xAIII',b.a3);t('xBII',b.x2);t('xBIII',b.x3);t('xBP',b.bp);t('xBI',b.c/0.9);t('xBI2',b.c/0.9);t('xCI',b.c);t('xCI2',b.c);
+  const on2=b.x2>e,on3=b.x3>e,on1=b.c>e;
+  $('kA').textContent=sg(-S.pA*(b.a2+b.a3));$('kB').textContent=sg(-S.pB*b.bp);$('kC').textContent=sg(S.pC*b.c);
+  $('kII').textContent=sg(-(on2?S.fII:0)-S.vII*b.x2);$('kIII').textContent=sg(-(on3?S.fIII:0)-S.vIII*b.x3);$('kI').textContent=sg(-(on1?S.fI:0)-S.vI*b.c);
+  const items=[['tržba za C',b.rev,'--good'],['nákup A',-S.pA*(b.a2+b.a3),'--ca'],['nákup B',-S.pB*b.bp,'--buy'],
+    ['fixné náklady',-b.fix,'--bad'],['variabilné náklady',-(b.vI+S.vII*b.x2+S.vIII*b.x3),'--c3']];
+  const mx=Math.max(1e-9,...items.map(i=>Math.abs(i[1])));
+  $('bars').innerHTML=items.map(([l,x,c])=>`<div><span>${l}</span><span><i style="width:${Math.abs(x)/mx*100}%;background:${css(c)}"></i></span><span>${sg(x)}</span></div>`).join('')
+    +`<div class="tot"><span>zisk</span><span></span><span>${sg(b.pr)}</span></div>`;
+  $('tb').innerHTML=[...R].sort((a,c)=>c.pr-a.pr).map(r=>`<tr class="${r===b?'best':''}"><td>${nm(r.Y)}</td><td>${r.real}</td>
+    <td class="n">${f3(r.c)}</td><td class="n">${f3(r.x2)}</td><td class="n">${f3(r.x3)}</td><td class="n">${f3(r.bp)}</td><td class="n">${f3(r.a2+r.a3)}</td><td class="n">${f3(r.pr)}</td></tr>`).join('');
+  wire();draw();
+}
+
+/* --- sweep chart --- */
+const SER=[{Y:[0,0,0],n:'nič',c:'--mute'},{Y:[1,0,0],n:'I + nákup B',c:'--buy'},{Y:[1,1,0],n:'I + II',c:'--c2'},{Y:[1,0,1],n:'I + III',c:'--c3'},{Y:[1,1,1],n:'I + II + III',c:'--bad'}];
+const svg=document.getElementById('ch');
+function draw(){
+  const k=sw.value,pp=P.find(p=>p.k===k),N=400,xs=[];
+  for(let i=0;i<=N;i++)xs.push(pp.min+(pp.max-pp.min)*i/N);
+  const ys=SER.map(s=>xs.map(x=>solveY(s.Y,{...S,[k]:x}).pr));
+  const bi=xs.map((_,i)=>{let m=0;for(let j=1;j<SER.length;j++)if(ys[j][i]>ys[m][i]+1e-9)m=j;return m});
+  const W=svg.clientWidth,H=svg.clientHeight,nar=W<520,L=nar?36:52,Rm=12,T=14,B=nar?36:44;
+  const all=ys.flat(),lo=Math.min(...all,-1),hi=Math.max(...all,1);
+  const X=x=>L+(x-pp.min)/(pp.max-pp.min)*(W-L-Rm),Y=y=>T+(hi-y)/(hi-lo)*(H-T-B);
+  const M=css('--mute'),ln=css('--line');let s='';
+  const st=(hi-lo)/(nar?4:6),p10=10**Math.floor(Math.log10(st)),step=[1,2,5,10].map(m=>m*p10).find(m=>m>=st);
+  for(let y=Math.ceil(lo/step)*step;y<=hi;y+=step)s+=`<line x1="${L}" x2="${W-Rm}" y1="${Y(y)}" y2="${Y(y)}" stroke="${Math.abs(y)<1e-9?css('--ink'):ln}"/><text x="${L-6}" y="${Y(y)+4}" text-anchor="end" font-size="12" fill="${M}">${+y.toFixed(2)}</text>`;
+  const xt=nar?4:8;for(let i=0;i<=xt;i++){const x=pp.min+(pp.max-pp.min)*i/xt;s+=`<text x="${X(x)}" y="${H-B+18}" text-anchor="middle" font-size="12" fill="${M}">${+x.toFixed(2)}</text>`}
+  s+=`<text x="${(L+W-Rm)/2}" y="${H-4}" text-anchor="middle" font-size="13" fill="${M}">${pp.g.split(' [')[0]}: ${pp.l} ${pp.g.match(/\[.*\]/)?.[0]||''}</text>`;
+  SER.forEach((se,j)=>{s+=`<polyline fill="none" stroke="${css(se.c)}" stroke-width="1.5" opacity=".55" points="${xs.map((x,i)=>X(x)+','+Y(ys[j][i])).join(' ')}"/>`});
+  let seg='';for(let i=0;i<=N;i++){const j=bi[i];if(i===0||bi[i-1]!==j){if(seg)s+=seg+'"/>';seg=`<polyline fill="none" stroke="${css(SER[j].c)}" stroke-width="4.5" stroke-linejoin="round" points="${i>0?X(xs[i-1])+','+Y(ys[j][i-1])+' ':''}`}seg+=X(xs[i])+','+Y(ys[j][i])+' '}
+  s+=seg+'"/>';
+  s+=`<line x1="${X(S[k])}" x2="${X(S[k])}" y1="${T}" y2="${H-B}" stroke="${css('--ink')}" stroke-dasharray="4 4"/>`;
+  svg.innerHTML=s;
+  document.getElementById('lg').innerHTML=SER.map(se=>`<span><i style="background:${css(se.c)}"></i>${se.n}</span>`).join('');
+  const sp=[];
+  for(let i=1;i<=N;i++)if(bi[i]!==bi[i-1]){let a=xs[i-1],b=xs[i];const ja=bi[i-1],jb=bi[i];
+    for(let t=0;t<40;t++){const m=(a+b)/2,q={...S,[k]:m};solveY(SER[jb].Y,q).pr>solveY(SER[ja].Y,q).pr?b=m:a=m}
+    sp.push(`<li>pri <b>${pp.l} ≈ ${((a+b)/2).toFixed(3)}</b> sa optimum mení z <b>${SER[ja].n}</b> na <b>${SER[jb].n}</b></li>`)}
+  document.getElementById('sp').innerHTML=sp.length?sp.join(''):`<li>V celom rozsahu ostáva optimálny variant <b>${SER[bi[0]].n}</b>.</li>`;
+}
+
+const ro=new ResizeObserver(draw);ro.observe(svg);
+const rw=new ResizeObserver(wire);rw.observe(flow);
+new MutationObserver(update).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+update();
+}
+</script>
+<script>
+{document.querySelectorAll('.copy').forEach(b=>b.addEventListener('click',()=>{
+  const t=b.parentElement.querySelector('pre').textContent;
+  const done=ok=>{b.textContent=ok?'Skopírované':'Označte a skopírujte';setTimeout(()=>b.textContent='Kopírovať',1600)};
+  try{navigator.clipboard.writeText(t).then(()=>done(true),()=>{sel(b);done(false)})}catch(e){sel(b);done(false)}
+}));
+function sel(b){const r=document.createRange();r.selectNodeContents(b.parentElement.querySelector('pre'));const s=getSelection();s.removeAllRanges();s.addRange(r)}}
+</script>
+</body>
+</html>
